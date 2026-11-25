@@ -18,4 +18,4 @@
 - [ ] Historical recovery and live billing integration are on hold by user request; no approved source for older gaps is available.
 - [x] Match reference header, active navigation, safety panel and colored statistics using the existing dark theme and genuine statistics only; no invented backup inventory or controls.
 - [x] Verify all nine signed-in pages at 1280px, 550px and 375px; paper simulation (589 sessions), six model views and mobile navigation accessible; zero overflow/runtime errors. Focused routing test and build passed.
-- [ ] Publish visual dashboard update after essential frontend checks; leave production collection unchanged.
+- [x] Requested publication to https://thirty-second-trade-orbit.lovable.app after essential frontend checks and a clear basic security scan; deployment completion not yet verified. Production collection code and configuration unchanged.
