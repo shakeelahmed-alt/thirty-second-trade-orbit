@@ -29,6 +29,22 @@ export interface ModelRecord {
 }
 
 export function nextPeriodNumber(lastPeriod: string): string {
+  if (/^\d{8}10005\d{4}$/.test(lastPeriod)) {
+    const y = Number(lastPeriod.slice(0, 4));
+    const m = Number(lastPeriod.slice(4, 6));
+    const d = Number(lastPeriod.slice(6, 8));
+    const seq = Number(lastPeriod.slice(13, 17));
+    if (seq >= 1 && seq < 2880) {
+      return `${lastPeriod.slice(0, 13)}${String(seq + 1).padStart(4, "0")}`;
+    }
+    if (seq === 2880) {
+      const nextDay = new Date(Date.UTC(y, m - 1, d + 1));
+      const yyyy = nextDay.getUTCFullYear();
+      const mm = String(nextDay.getUTCMonth() + 1).padStart(2, "0");
+      const dd = String(nextDay.getUTCDate()).padStart(2, "0");
+      return `${yyyy}${mm}${dd}100050001`;
+    }
+  }
   try {
     return (BigInt(lastPeriod) + 1n).toString();
   } catch {
@@ -42,27 +58,44 @@ export interface PeriodGapInfo {
   isDailyRollover: boolean;
 }
 
+function toWinGoSlotIndex(period: string): number | null {
+  if (!/^\d{8}10005\d{4}$/.test(period)) return null;
+  const y = Number(period.slice(0, 4));
+  const m = Number(period.slice(4, 6));
+  const d = Number(period.slice(6, 8));
+  const seq = Number(period.slice(13, 17));
+  if (seq < 1 || seq > 2880) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) return null;
+  return Math.floor(dt.getTime() / 86_400_000) * 2880 + (seq - 1);
+}
+
 /**
  * Checks whether incomingPeriod immediately follows previousPeriod.
- * WinGo 30s period numbers format: YYYYMMDD10005XXXX; midnight rolls over date prefix.
+ * WinGo 30s period numbers format: YYYYMMDD10005XXXX (2880 slots/day UTC).
+ * Only a true midnight rollover (day D slot 2880 -> day D+1 slot 0001) has 0 missing periods;
+ * multi-day breaks report the exact missing period count so online states never corrupt across gaps.
  */
 export function detectPeriodGap(previousPeriod: string | null, incomingPeriod: string): PeriodGapInfo {
   if (!previousPeriod) return { hasGap: false, missingCount: 0, isDailyRollover: false };
+  const prevSlot = toWinGoSlotIndex(previousPeriod);
+  const currSlot = toWinGoSlotIndex(incomingPeriod);
+  if (prevSlot !== null && currSlot !== null) {
+    if (currSlot <= prevSlot) return { hasGap: false, missingCount: 0, isDailyRollover: false };
+    const slotDiff = currSlot - prevSlot;
+    const dateChanged = previousPeriod.slice(0, 8) !== incomingPeriod.slice(0, 8);
+    if (slotDiff === 1) {
+      return { hasGap: false, missingCount: 0, isDailyRollover: dateChanged };
+    }
+    return { hasGap: true, missingCount: slotDiff - 1, isDailyRollover: false };
+  }
   try {
     const prev = BigInt(previousPeriod);
     const curr = BigInt(incomingPeriod);
     if (curr <= prev) return { hasGap: false, missingCount: 0, isDailyRollover: false };
     const diff = curr - prev;
     if (diff === 1n) return { hasGap: false, missingCount: 0, isDailyRollover: false };
-    const isDailyRollover =
-      previousPeriod.length >= 8 &&
-      incomingPeriod.length >= 8 &&
-      previousPeriod.slice(0, 8) !== incomingPeriod.slice(0, 8);
-    return {
-      hasGap: !isDailyRollover,
-      missingCount: isDailyRollover ? 0 : Number(diff - 1n),
-      isDailyRollover,
-    };
+    return { hasGap: true, missingCount: Number(diff - 1n), isDailyRollover: false };
   } catch {
     return { hasGap: true, missingCount: -1, isDailyRollover: false };
   }

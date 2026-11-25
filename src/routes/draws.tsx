@@ -20,6 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { OperatorAccessGate } from "@/components/operator-access-gate";
+import { LiveDataStatusPanel } from "@/components/live-data-status-panel";
 import { DigitBall, formatPct, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
 import { getDrawsAndResearch } from "@/functions/wingo.functions";
@@ -79,6 +80,8 @@ function DrawsAndResearchPage() {
           from 652k-draw archive; full history preserved inside trained online states).
         </p>
       </section>
+
+      <LiveDataStatusPanel />
 
       <Card>
         <CardHeader>

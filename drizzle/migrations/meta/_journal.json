@@ -22,6 +22,13 @@
       "when": 1795633103243,
       "tag": "0002_harden_research_integrity_and_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795637058006,
+      "tag": "0003_create_data_ingestion_logs",
+      "breakpoints": true
     }
   ]
 }

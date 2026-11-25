@@ -19,6 +19,15 @@ import {
 import { updateLutState } from "@/lib/models/lut";
 import { runMarkovWalkForward } from "@/lib/models/markov";
 import {
+  ARCHIVE_LAST_PERIOD,
+  DOCUMENTED_AUDIT_GAP_PERIODS,
+  fetchPublicOutcomes,
+} from "@/lib/live-ingestion";
+import {
+  computeDatabaseGapSummary,
+  runPublicOutcomeIngestion,
+} from "@/functions/live-ingestion.helpers";
+import {
   colorOfDigit,
   sizeOf,
   type DrawRow,
@@ -212,10 +221,16 @@ export const fetchLiveDrawClock = createServerFn({ method: "GET" }).handler(asyn
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(`${drawBase}/WinGo/WinGo_30S.json?ts=${Date.now()}`, {
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-    });
+    const [res, outcomes] = await Promise.all([
+      fetch(`${drawBase}/WinGo/WinGo_30S.json?ts=${Date.now()}`, {
+        signal: controller.signal,
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "Mozilla/5.0 (compatible; WinGoQuantDesk/1.0; +research-only)",
+        },
+      }),
+      fetchPublicOutcomes({ primaryBase: drawBase }),
+    ]);
     clearTimeout(timer);
     if (!res.ok) {
       return { reachable: false as const, error: `Upstream returned ${res.status}`, clock: null };
@@ -226,6 +241,13 @@ export const fetchLiveDrawClock = createServerFn({ method: "GET" }).handler(asyn
       next?: { issueNumber?: string; startTime?: number; endTime?: number };
       last?: { issueNumber?: string; number?: string | number };
     };
+    const latestOutcome = outcomes.records[outcomes.records.length - 1];
+    if (latestOutcome) {
+      payload.last = {
+        issueNumber: latestOutcome.period_number,
+        number: latestOutcome.result_number,
+      };
+    }
     return { reachable: true as const, error: null, clock: payload };
   } catch (err) {
     return {
@@ -235,6 +257,84 @@ export const fetchLiveDrawClock = createServerFn({ method: "GET" }).handler(asyn
     };
   }
 });
+
+export const getLiveDataStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase: sb, userId } = context;
+    if (!(await hasOperatorAccess(sb, userId))) {
+      return { authorized: false as const };
+    }
+
+    const drawBase = process.env["LOTTERY_DRAW_BASE"] ?? "https://draw.ar-lottery01.com";
+    const [probe, lastSuccessRes] = await Promise.all([
+      fetchPublicOutcomes({ primaryBase: drawBase }),
+      sb
+        .from("data_ingestion_logs")
+        .select(
+          "synced_at,trigger_source,connection_status,endpoint_used,latency_ms,inserted_count,duplicate_count,conflict_count,rejected_count,error_message",
+        )
+        .in("connection_status", ["connected", "degraded"])
+        .order("synced_at", { ascending: false })
+        .limit(1),
+    ]);
+    if (lastSuccessRes.error) throw new Error(lastSuccessRes.error.message);
+
+    const upstreamLatest = probe.records[probe.records.length - 1] ?? null;
+    const gap = await computeDatabaseGapSummary(sb, upstreamLatest?.period_number ?? null);
+    const lastLog = lastSuccessRes.data?.[0] ?? null;
+
+    const latestCompleted = gap.latestDbDraw;
+    return {
+      authorized: true as const,
+      connectionStatus: probe.connectionStatus,
+      endpointUsed: probe.endpointUsed,
+      latencyMs: probe.latencyMs,
+      error: probe.error,
+      latestCompletedPeriod: latestCompleted?.period_number ?? null,
+      latestWinningNumber: latestCompleted?.result_number ?? null,
+      latestSize: latestCompleted?.size ?? null,
+      latestColor: latestCompleted?.color ?? null,
+      latestDrawnAt: latestCompleted?.drawn_at ?? null,
+      latestSource: latestCompleted?.source ?? null,
+      upstreamLatestPeriod: upstreamLatest?.period_number ?? null,
+      upstreamLatestNumber: upstreamLatest?.result_number ?? null,
+      upstreamLatestSize: upstreamLatest?.size ?? null,
+      upstreamLatestColor: upstreamLatest?.color ?? null,
+      upstreamLatestDrawnAt: upstreamLatest?.drawn_at ?? null,
+      upstreamLagPeriods: gap.upstreamLagPeriods,
+      lastSuccessfulSyncAt: lastLog?.synced_at ?? null,
+      lastSyncTrigger: lastLog?.trigger_source ?? null,
+      lastSyncInserted: lastLog?.inserted_count ?? 0,
+      lastSyncDuplicates: lastLog?.duplicate_count ?? 0,
+      lastSyncConflicts: lastLog?.conflict_count ?? 0,
+      missingPeriodsTotal: gap.missingPeriodsTotal,
+      historicalGapCount: gap.historicalGapCount,
+      documentedAuditGapBaseline: DOCUMENTED_AUDIT_GAP_PERIODS,
+      archiveLastPeriod: ARCHIVE_LAST_PERIOD,
+      firstLivePeriod: gap.firstLivePeriod,
+      liveGapCount: gap.liveGapCount,
+      totalStoredRecords: gap.totalStoredRecords,
+      archiveRecordCount: gap.archiveRecordCount,
+      liveIngestedRecordCount: gap.liveIngestedRecordCount,
+      livePredictionSchedulingEnabled: false as const,
+      realMoneyExecutionEnabled: false as const,
+    };
+  });
+
+export const syncPublicOutcomesNow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase: sb, userId } = context;
+    if (!(await hasOperatorAccess(sb, userId))) {
+      throw new Error("Operator or admin role is required to synchronize public outcomes.");
+    }
+    const drawBase = process.env["LOTTERY_DRAW_BASE"] ?? "https://draw.ar-lottery01.com";
+    return runPublicOutcomeIngestion(sb, {
+      triggerSource: "operator_manual_sync",
+      drawBase,
+    });
+  });
 
 const recordDrawSchema = z.object({
   period_number: z.string().trim().min(6).max(32).regex(/^\d+$/, "Period must be digits only"),

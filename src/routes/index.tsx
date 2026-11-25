@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { OperatorAccessGate } from "@/components/operator-access-gate";
+import { LiveDataStatusPanel } from "@/components/live-data-status-panel";
 import { DigitBall, formatPct, formatPeriodTail, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -194,6 +195,8 @@ function CommandCenterPage() {
           </span>
         </div>
       )}
+
+      <LiveDataStatusPanel />
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card>

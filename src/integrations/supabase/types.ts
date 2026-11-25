@@ -147,6 +147,81 @@ export type Database = {
           },
         ]
       }
+      data_ingestion_logs: {
+        Row: {
+          conflict_count: number
+          conflicts_json: Json
+          connection_status: string
+          created_at: string
+          duplicate_count: number
+          endpoint_used: string
+          error_message: string | null
+          historical_gap_count: number
+          id: string
+          inserted_count: number
+          latency_ms: number
+          latest_color: string | null
+          latest_drawn_at: string | null
+          latest_number: number | null
+          latest_period: string | null
+          latest_size: string | null
+          live_gap_count: number
+          missing_periods_total: number
+          rejected_count: number
+          synced_at: string
+          total_stored_records: number
+          trigger_source: string
+        }
+        Insert: {
+          conflict_count?: number
+          conflicts_json?: Json
+          connection_status: string
+          created_at?: string
+          duplicate_count?: number
+          endpoint_used: string
+          error_message?: string | null
+          historical_gap_count?: number
+          id?: string
+          inserted_count?: number
+          latency_ms: number
+          latest_color?: string | null
+          latest_drawn_at?: string | null
+          latest_number?: number | null
+          latest_period?: string | null
+          latest_size?: string | null
+          live_gap_count?: number
+          missing_periods_total?: number
+          rejected_count?: number
+          synced_at?: string
+          total_stored_records?: number
+          trigger_source?: string
+        }
+        Update: {
+          conflict_count?: number
+          conflicts_json?: Json
+          connection_status?: string
+          created_at?: string
+          duplicate_count?: number
+          endpoint_used?: string
+          error_message?: string | null
+          historical_gap_count?: number
+          id?: string
+          inserted_count?: number
+          latency_ms?: number
+          latest_color?: string | null
+          latest_drawn_at?: string | null
+          latest_number?: number | null
+          latest_period?: string | null
+          latest_size?: string | null
+          live_gap_count?: number
+          missing_periods_total?: number
+          rejected_count?: number
+          synced_at?: string
+          total_stored_records?: number
+          trigger_source?: string
+        }
+        Relationships: []
+      }
       draws: {
         Row: {
           color: string
