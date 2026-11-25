@@ -16,6 +16,8 @@
 - [x] Test signed-in report filters, desktop views and nine mobile pages; no overflow or page errors. 22 focused integration/parity tests passed; build OK.
 - [x] Add retained error logs, backup evidence, scheduler counts and clearly dated usage/cost evidence. Live billing/backup inventory monitoring requires a separate approved integration.
 - [ ] Historical recovery and live billing integration are on hold by user request; no approved source for older gaps is available.
+- [x] Add CSV/JSONL source-gated recovery facility with strict validation, conflict rejection and runtime gap manifests; 0 recovered, exact boundary gap 22,999 (prior 23,025 report corrected).
+- [ ] Import missing historical outcomes: blocked until an independently verified authorized export is available; live billing remains on hold.
 - [x] Verify 697,898-record staging dataset (`incremental_20261113T060230Z.jsonl`) and update manifest & Datasets view.
 - [x] Implement automated prospective `paper_auto` evaluation in `/api/public/tick` (read-only models, gap-bounded, pre-outcome), verify live resolution & deduplication, and publish to production.
 - [x] Match reference header, active navigation, safety panel and colored statistics using the existing dark theme and genuine statistics only; no invented backup inventory or controls.

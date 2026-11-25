@@ -5,6 +5,15 @@
   "source_archive_sha256": "7b9f3609601bed42036e546e92626b1285fe13d3003d5a9e9fb50e3ca643b3b1",
   "source_archive_bytes": 62114373,
   "database_imported_draws": 2000,
+  "historical_recovery": {
+    "status": "blocked_no_verified_source",
+    "archive_last_outcome_period": "20261117100052448",
+    "first_live_period": "20261125100052408",
+    "previously_reported_missing": 23025,
+    "verified_missing_at_recovery_check": 22999,
+    "recovered": 0,
+    "note": "Exact calendar-slot gap is 22,999; period 20261117100052449 in prediction files is not a verified outcome. Runtime recovery manifests are append-only historical_import ingestion logs; upload previews recalculate remaining periods from draws."
+  },
   "datasets": {
     "data/staging/wingo/30s/incremental_20261113T060230Z.jsonl": {
       "member": "pre_project/all_three_features_rolling_paper_live_v2/data/staging/wingo/30s/incremental_20261113T060230Z.jsonl",

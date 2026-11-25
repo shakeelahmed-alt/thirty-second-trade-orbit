@@ -15,6 +15,7 @@ import {
 import manifest from "@/lib/research/dataset-manifest.json";
 import { formatPkt } from "@/lib/research/metrics";
 import { LiveDataStatusPanel } from "@/components/live-data-status-panel";
+import { HistoricalImport } from "@/components/research/historical-import";
 export const Route = createFileRoute("/datasets")({
   head: () => ({
     meta: [
@@ -94,6 +95,7 @@ function DatasetsPage() {
         </p>
       </div>
       <LiveDataStatusPanel />
+      <HistoricalImport />
       <section>
         <h2 className="mb-4 text-lg font-semibold">Available archive datasets</h2>
         <Table>
@@ -144,8 +146,8 @@ function DatasetsPage() {
           not be summed as unique draws.
         </p>
         <p className="mt-2">
-          Historical recovery is on hold: the uploaded brief ended before specifying approved
-          sources. The public rolling ten-draw feed cannot recover older gaps.
+          Historical recovery awaits a verified, authorized export. Predictions are not outcome
+          records; source approval is required before any historical import.
         </p>
       </section>
     </div>

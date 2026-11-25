@@ -43,3 +43,4 @@ use the editor.
 - Exclude unverifiable, late, future-data and repeated prediction evidence from research aggregates; bound streaks by model, track, missing periods and abstentions so displayed statistics cannot imply continuous coverage.
 - Label Cloud usage snapshots with their measurement window and keep runtime credits separate from estimates and cash billing; do not expose privileged metering access to browser users.
 - Keep the shared brand header above the sidebar/content row and offset the desktop sidebar below it so navigation remains available without overlapping the header.
+- Gate historical imports by independently reviewed export SHA-256 approvals, revalidate uploads server-side using operator RLS, never overwrite draws, and persist import provenance/manifests in existing append-only ingestion logs; file validity alone is not authenticity.
