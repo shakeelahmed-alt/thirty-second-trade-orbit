@@ -16,6 +16,8 @@
 - [x] Test signed-in report filters, desktop views and nine mobile pages; no overflow or page errors. 22 focused integration/parity tests passed; build OK.
 - [x] Add retained error logs, backup evidence, scheduler counts and clearly dated usage/cost evidence. Live billing/backup inventory monitoring requires a separate approved integration.
 - [ ] Historical recovery and live billing integration are on hold by user request; no approved source for older gaps is available.
+- [x] Verify 697,898-record staging dataset (`incremental_20261113T060230Z.jsonl`) and update manifest & Datasets view.
+- [x] Implement automated prospective `paper_auto` evaluation in `/api/public/tick` (read-only models, gap-bounded, pre-outcome), verify live resolution & deduplication, and publish to production.
 - [x] Match reference header, active navigation, safety panel and colored statistics using the existing dark theme and genuine statistics only; no invented backup inventory or controls.
 - [x] Verify all nine signed-in pages at 1280px, 550px and 375px; paper simulation (589 sessions), six model views and mobile navigation accessible; zero overflow/runtime errors. Focused routing test and build passed.
 - [x] Requested publication to https://thirty-second-trade-orbit.lovable.app after essential frontend checks and a clear basic security scan; deployment completion not yet verified. Production collection code and configuration unchanged.

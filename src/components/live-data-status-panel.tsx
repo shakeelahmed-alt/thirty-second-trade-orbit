@@ -158,7 +158,7 @@ export function LiveDataStatusPanel() {
           Missing periods: {d.missingPeriodsTotal.toLocaleString()} · Historical break:{" "}
           {d.historicalGapCount.toLocaleString()} · Within live: {d.liveGapCount}
         </span>
-        <span>LIVE PREDICTIONS OFF · REAL-MONEY OFF</span>
+        <span>PAPER EVAL AUTO · REAL-MONEY OFF</span>
       </div>
       {d.error && (
         <p role="alert" className="mt-3 text-xs text-destructive">

@@ -1,0 +1,162 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Json } from "@/integrations/supabase/types";
+import type { ModelRecord } from "@/lib/models/engine";
+import type { DrawRow, ModelFamily, SizeLabel } from "@/lib/models/types";
+import {
+  buildProspectivePaperPredictions,
+  computePendingResolution,
+  PAPER_AUTO_RUN_MODE,
+} from "@/lib/research/paper-eval";
+
+export interface PaperEvaluationRunResult {
+  ok: boolean;
+  resolvedCount: number;
+  resolvedHits: number;
+  resolvedMisses: number;
+  resolvedAbstains: number;
+  issuedCount: number;
+  targetPeriod: string | null;
+  dataThroughPeriod: string | null;
+  contiguousLength: number;
+  skippedReason: string | null;
+  modelsPreserved: true;
+  realMoneyExecutionEnabled: false;
+  error: string | null;
+}
+
+function toModelRecord(row: Database["public"]["Tables"]["model_configs"]["Row"]): ModelRecord {
+  return {
+    model_id: row.model_id,
+    display_name: row.display_name,
+    family: row.family as ModelFamily,
+    status: row.status,
+    online_update: row.online_update,
+    config_json: (row.config_json ?? {}) as Record<string, unknown>,
+    state_json: row.state_json,
+    watermark_period: row.watermark_period,
+    n_rolling_updates: row.n_rolling_updates,
+    cumulative_hits: row.cumulative_hits,
+    cumulative_bets: row.cumulative_bets,
+    cumulative_abstains: row.cumulative_abstains,
+  };
+}
+
+/**
+ * Runs automated research-only prospective paper evaluation:
+ *  1) Resolves pending `paper_auto` predictions whose true draw outcomes are now in `draws`.
+ *  2) Issues strictly pre-outcome prospective `paper_auto` predictions for the next period
+ *     using only the unbroken contiguous draw tail and read-only `model_configs`.
+ *  3) Never mutates `model_configs`, `betting_accounts`, or `bet_executions`.
+ */
+export async function runAutomatedPaperEvaluation(
+  sb: SupabaseClient<Database>,
+  opts?: { nowMs?: number },
+): Promise<PaperEvaluationRunResult> {
+  const nowMs = opts?.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Step 1: Resolve pending prospective paper predictions against recorded outcomes.
+  const pendingRes = await sb
+    .from("predictions")
+    .select("id,period_number,predicted_size,abstained")
+    .eq("run_mode", PAPER_AUTO_RUN_MODE)
+    .is("resolved_at_utc", null)
+    .limit(500);
+  if (pendingRes.error) throw new Error(pendingRes.error.message);
+
+  let resolvedCount = 0;
+  let resolvedHits = 0;
+  let resolvedMisses = 0;
+  let resolvedAbstains = 0;
+
+  const pendingRows = pendingRes.data ?? [];
+  if (pendingRows.length > 0) {
+    const periods = [...new Set(pendingRows.map((p) => p.period_number))];
+    const drawsMatchRes = await sb
+      .from("draws")
+      .select("period_number,result_number,size")
+      .eq("game", "wingo")
+      .eq("interval", "30s")
+      .in("period_number", periods);
+    if (drawsMatchRes.error) throw new Error(drawsMatchRes.error.message);
+
+    const drawMap = new Map(
+      (drawsMatchRes.data ?? []).map((d) => [
+        d.period_number,
+        { result_number: d.result_number, size: (d.size === "big" ? "big" : "small") as SizeLabel },
+      ]),
+    );
+
+    for (const p of pendingRows) {
+      const matched = drawMap.get(p.period_number);
+      if (!matched) continue;
+      const patch = computePendingResolution(p, matched, nowIso);
+      const { error: updErr } = await sb
+        .from("predictions")
+        .update(patch)
+        .eq("id", p.id)
+        .is("resolved_at_utc", null);
+      if (updErr) throw new Error(updErr.message);
+      resolvedCount++;
+      if (patch.hit === true) resolvedHits++;
+      else if (patch.hit === false) resolvedMisses++;
+      else resolvedAbstains++;
+    }
+  }
+
+  // Step 2: Read all six preserved model_configs (read-only) and recent draws.
+  const [modelsRes, recentDrawsRes] = await Promise.all([
+    sb.from("model_configs").select("*").order("model_id", { ascending: true }),
+    sb
+      .from("draws")
+      .select("period_number,result_number,color,size,drawn_at")
+      .eq("game", "wingo")
+      .eq("interval", "30s")
+      .order("period_number", { ascending: false })
+      .limit(1050),
+  ]);
+  if (modelsRes.error) throw new Error(modelsRes.error.message);
+  if (recentDrawsRes.error) throw new Error(recentDrawsRes.error.message);
+
+  const sortedDraws: DrawRow[] = [...(recentDrawsRes.data ?? [])].reverse().map((row) => ({
+    period_number: row.period_number,
+    result_number: row.result_number,
+    color: row.color,
+    size: row.size === "big" ? "big" : "small",
+    drawn_at: row.drawn_at,
+  }));
+  const models = (modelsRes.data ?? []).map(toModelRecord);
+
+  const built = buildProspectivePaperPredictions({ models, sortedDraws, nowMs });
+
+  // Step 3: Idempotently insert prospective paper predictions (never overwrite earliest issuance).
+  let issuedCount = 0;
+  if (built.rows.length > 0) {
+    const payload = built.rows.map((r) => ({
+      ...r,
+      details_json: r.details_json as Json,
+    }));
+    const { data: inserted, error: insErr } = await sb
+      .from("predictions")
+      .upsert(payload, { onConflict: "prediction_id", ignoreDuplicates: true })
+      .select("id");
+    if (insErr) throw new Error(insErr.message);
+    issuedCount = inserted?.length ?? 0;
+  }
+
+  return {
+    ok: true,
+    resolvedCount,
+    resolvedHits,
+    resolvedMisses,
+    resolvedAbstains,
+    issuedCount,
+    targetPeriod: built.targetPeriod,
+    dataThroughPeriod: built.dataThroughPeriod,
+    contiguousLength: built.contiguousLength,
+    skippedReason: built.skippedReason,
+    modelsPreserved: true,
+    realMoneyExecutionEnabled: false,
+    error: null,
+  };
+}

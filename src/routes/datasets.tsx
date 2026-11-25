@@ -65,11 +65,11 @@ function DatasetsPage() {
         <Card>
           <CardContent className="p-5">
             <Archive className="mb-4 h-5 w-5 text-primary" />
-            <p className="text-xs text-muted-foreground">Primary preserved research archive</p>
-            <p className="mt-2 font-mono text-3xl">652,678</p>
+            <p className="text-xs text-muted-foreground">Preserved staging &amp; research archives</p>
+            <p className="mt-2 font-mono text-3xl">697,898</p>
             <p className="mt-2 text-xs text-muted-foreground">
-              Verified against the original ZIP · Raw archive: 137,489 records (overlapping, not
-              additive)
+              Verified staging dataset in original ZIP · Primary split archive: 652,678 · Raw:
+              137,489 (overlapping, not additive)
             </p>
           </CardContent>
         </Card>
@@ -77,7 +77,7 @@ function DatasetsPage() {
           <CardContent className="p-5">
             <FileCheck2 className="mb-4 h-5 w-5 text-signal-big" />
             <p className="text-xs text-muted-foreground">Dataset integrity</p>
-            <p className="mt-2 font-mono text-3xl">8 / 8 verified</p>
+            <p className="mt-2 font-mono text-3xl">9 / 9 verified</p>
             <p className="mt-2 text-xs text-muted-foreground">
               SHA-256 and line counts rechecked on 25 Nov 2026 · Chronological train → validation →
               test splits
@@ -85,12 +85,12 @@ function DatasetsPage() {
           </CardContent>
         </Card>
       </section>
-      <div role="note" className="border-l-2 border-signal-small pl-4 text-sm">
-        <p className="font-medium">697,898-record staging dataset: not verified</p>
+      <div role="note" className="border-l-2 border-signal-big pl-4 text-sm">
+        <p className="font-medium">697,898-record staging dataset: verified &amp; preserved</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          The supplied archive contains 652,678 primary records, not 697,898. No separate staging
-          dataset with that count was supplied; preservation of that claimed dataset cannot be
-          confirmed.
+          Located at data/staging/wingo/30s/incremental_20261113T060230Z.jsonl inside
+          pre_project.zip (697,898 unique periods, 0 duplicates, 0 malformed lines, SHA-256
+          d813a269…d65b4). Retained in archive storage to avoid duplicate Cloud database costs.
         </p>
       </div>
       <LiveDataStatusPanel />

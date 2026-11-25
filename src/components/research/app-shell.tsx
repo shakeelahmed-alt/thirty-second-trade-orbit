@@ -95,7 +95,7 @@ function Navigation() {
           {[
             "Analysis & paper simulation",
             "No real-money betting",
-            "Live predictions disabled",
+            "Automated paper evaluation",
           ].map((label) => (
             <p key={label} className="mt-2 flex items-center gap-2">
               <Check className="h-3.5 w-3.5 shrink-0 text-signal-big" />
