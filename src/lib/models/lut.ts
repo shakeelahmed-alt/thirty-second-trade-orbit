@@ -1,5 +1,12 @@
-import type { DrawRow, LutFrozenTables, LutStatePayload, SizeLabel } from "./types";
-import { sizeOf } from "./types";
+import {
+  ModelValidationError,
+  sizeOf,
+  type DrawRow,
+  type LutDetails,
+  type LutFrozenTables,
+  type LutStatePayload,
+  type SizeLabel,
+} from "./types";
 
 export type LutFamily =
   | "digit2"
@@ -15,11 +22,7 @@ export interface LutPrediction {
   confidence: number;
   abstained: boolean;
   rule: string;
-  details: {
-    digit2: { key: string; pick: SizeLabel | null; conf: number; big: number; small: number };
-    size3: { key: string; pick: SizeLabel | null; conf: number; big: number; small: number };
-    color2: { key: string; pick: SizeLabel | null; conf: number; big: number; small: number };
-  };
+  details: LutDetails;
 }
 
 function lookup(
@@ -53,8 +56,12 @@ export function predictLut(
   minN = 50,
   minEdge = 0,
 ): LutPrediction {
-  const emptyDetails = {
+  if (!tables || !tables.digit2 || !tables.size2 || !tables.size3 || !tables.color2) {
+    throw new ModelValidationError("Malformed LUT state: digit2, size2, size3, and color2 tables are required.");
+  }
+  const emptyDetails: LutDetails = {
     digit2: { key: "", pick: null as SizeLabel | null, conf: 0.5, big: 0, small: 0 },
+    size2: { key: "", pick: null as SizeLabel | null, conf: 0.5, big: 0, small: 0 },
     size3: { key: "", pick: null as SizeLabel | null, conf: 0.5, big: 0, small: 0 },
     color2: { key: "", pick: null as SizeLabel | null, conf: 0.5, big: 0, small: 0 },
   };
@@ -67,15 +74,17 @@ export function predictLut(
   const d1 = history[history.length - 1]!;
 
   const d2Key = `${d2.result_number}|${d1.result_number}`;
+  const s2Key = `${d2.size}|${d1.size}`;
   const s3Key = `${d3.size}|${d2.size}|${d1.size}`;
   const c2Key = `${d2.color}|${d1.color}`;
 
   const rD2 = lookup(tables.digit2, d2Key, minN, minEdge);
+  const rS2 = lookup(tables.size2, s2Key, minN, minEdge);
   const rS3 = lookup(tables.size3, s3Key, Math.max(minN, 80), minEdge);
   const rC2 = lookup(tables.color2, c2Key, minN, minEdge);
-  const details = { digit2: rD2, size3: rS3, color2: rC2 };
+  const details: LutDetails = { digit2: rD2, size2: rS2, size3: rS3, color2: rC2 };
 
-  const candidate: SizeLabel = rD2.pick ?? rS3.pick ?? rC2.pick ?? "big";
+  const candidate: SizeLabel = rD2.pick ?? rS2.pick ?? rS3.pick ?? rC2.pick ?? "big";
 
   if (family === "agree_d2_s3_c2") {
     if (rD2.pick && rS3.pick && rC2.pick && rD2.pick === rS3.pick && rS3.pick === rC2.pick) {
@@ -119,15 +128,20 @@ export function predictLut(
     };
   }
 
-  const chosen = family === "digit2" ? rD2 : family === "size3" ? rS3 : rC2;
-  return {
-    pick: chosen.pick,
-    candidate: chosen.pick ?? candidate,
-    confidence: chosen.conf,
-    abstained: chosen.pick === null,
-    rule: family,
-    details,
-  };
+  if (family === "digit2" || family === "size2" || family === "size3" || family === "color2") {
+    const chosen =
+      family === "digit2" ? rD2 : family === "size2" ? rS2 : family === "size3" ? rS3 : rC2;
+    return {
+      pick: chosen.pick,
+      candidate: chosen.pick ?? candidate,
+      confidence: chosen.conf,
+      abstained: chosen.pick === null,
+      rule: family,
+      details,
+    };
+  }
+
+  throw new ModelValidationError(`Unknown LUT family: ${String(family)}`);
 }
 
 /**

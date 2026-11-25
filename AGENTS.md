@@ -34,3 +34,4 @@ use the editor.
 - Keep `createServerFn` modules under `src/functions/` (never `src/server/`) because TanStack Start's import-protection plugin blocks `**/server/**` in client RPC bundles.
 - Keep WinGo 30s prediction engines, walk-forward math, stop-gates, and AR-Lottery MD5 signing pure and Worker-compatible under `src/lib/models/`, with trained model lookup states persisted in Lovable Cloud `model_configs.state_json`.
 - Protect `/api/public/tick` exclusively with `authenticateCronRequest` so scheduled ticks replace local macOS `launchd` agents without exposing privileged writes.
+- Keep `draws` append-only, restrict `model_configs` rolling-state updates to operator-verified server handlers, and reject missing or malformed trained states with `ModelValidationError` rather than falling back across model families.

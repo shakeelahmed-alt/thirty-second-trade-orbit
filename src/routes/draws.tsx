@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,14 +19,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { DigitBall, formatPct, SizeSignalPill } from "@/components/signal-badges";
+import { useAuth } from "@/hooks/use-auth";
 import { getDrawsAndResearch } from "@/functions/wingo.functions";
-
-const initialDrawsQuery = queryOptions({
-  queryKey: ["wingo-draws-research", "", "all"],
-  queryFn: () => getDrawsAndResearch({ data: { limit: 120 } }),
-  staleTime: 20_000,
-});
 
 export const Route = createFileRoute("/draws")({
   head: () => ({
@@ -43,29 +39,34 @@ export const Route = createFileRoute("/draws")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(initialDrawsQuery),
   component: DrawsAndResearchPage,
 });
 
 function DrawsAndResearchPage() {
-  const { data: initialData } = useSuspenseQuery(initialDrawsQuery);
+  const { user, loading: authLoading } = useAuth();
   const [search, setSearch] = useState("");
   const [sizeFilter, setSizeFilter] = useState("all");
-  const isFiltered = search.trim().length > 0 || sizeFilter !== "all";
 
-  const filteredQuery = useQuery({
-    queryKey: ["wingo-draws-research", search, sizeFilter],
+  const drawsQuery = useQuery({
+    queryKey: ["wingo-draws-research", user?.id ?? "anon", search, sizeFilter],
     queryFn: () => {
       const params: { search?: string; size?: string; limit: number } = { limit: 120 };
       if (search.trim()) params.search = search.trim();
       if (sizeFilter !== "all") params.size = sizeFilter;
       return getDrawsAndResearch({ data: params });
     },
-    enabled: isFiltered,
+    enabled: Boolean(user),
     staleTime: 10_000,
   });
 
-  const data = isFiltered ? (filteredQuery.data ?? initialData) : initialData;
+  if (authLoading || !user || (drawsQuery.isLoading && !drawsQuery.data)) {
+    return <OperatorAccessGate loading={authLoading || drawsQuery.isLoading} user={user} pageTitle="Draws & Research Protocol" />;
+  }
+  if (!drawsQuery.data || !drawsQuery.data.authorized) {
+    return <OperatorAccessGate loading={false} user={user} authorized={false} pageTitle="Draws & Research Protocol" />;
+  }
+
+  const data = drawsQuery.data;
   const reports = data?.reports ?? [];
   const draws = data?.draws ?? [];
 

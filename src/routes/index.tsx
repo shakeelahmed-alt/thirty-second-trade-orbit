@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Play, PlusCircle, Radio, RefreshCw } from "lucide-react";
@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { DigitBall, formatPct, formatPeriodTail, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -24,12 +25,6 @@ import {
   issuePredictionsForNextPeriod,
   recordDrawAndResolve,
 } from "@/functions/wingo.functions";
-
-const dashboardQueryOptions = queryOptions({
-  queryKey: ["wingo-dashboard"],
-  queryFn: () => getDashboardSnapshot(),
-  staleTime: 10_000,
-});
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -49,20 +44,31 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQueryOptions),
   component: CommandCenterPage,
 });
 
 function CommandCenterPage() {
-  const { data } = useSuspenseQuery(dashboardQueryOptions);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
+  const dashQuery = useQuery({
+    queryKey: ["wingo-dashboard", user?.id ?? "anon"],
+    queryFn: () => getDashboardSnapshot(),
+    enabled: Boolean(user),
+    staleTime: 10_000,
+  });
+  const data = dashQuery.data;
   const issueFn = useServerFn(issuePredictionsForNextPeriod);
   const recordFn = useServerFn(recordDrawAndResolve);
   const clockFn = useServerFn(fetchLiveDrawClock);
 
-  const [periodInput, setPeriodInput] = useState(data.nextPeriod);
+  const [periodInput, setPeriodInput] = useState("");
   const [digitInput, setDigitInput] = useState("7");
+
+  useEffect(() => {
+    if (data?.authorized && data.nextPeriod && !periodInput) {
+      setPeriodInput(data.nextPeriod);
+    }
+  }, [data?.authorized, data?.nextPeriod, periodInput]);
   const [liveClock, setLiveClock] = useState<{
     issue: string | null;
     lastIssue: string | null;
@@ -131,6 +137,13 @@ function CommandCenterPage() {
       return;
     }
     recordMutation.mutate({ period_number: periodInput.trim(), result_number: num });
+  }
+
+  if (authLoading || !user || (dashQuery.isLoading && !data)) {
+    return <OperatorAccessGate loading={authLoading || dashQuery.isLoading} user={user} pageTitle="Command Center" />;
+  }
+  if (!data || !data.authorized) {
+    return <OperatorAccessGate loading={false} user={user} authorized={false} pageTitle="Command Center" />;
   }
 
   const actionableSignals = data.signals.filter((s) => !s.abstained && s.predicted_size);

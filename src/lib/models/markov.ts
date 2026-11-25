@@ -1,5 +1,4 @@
-import type { MarkovConfig, SizeLabel } from "./types";
-import { sizeOf } from "./types";
+import { ModelValidationError, sizeOf, type MarkovConfig, type SizeLabel } from "./types";
 
 export interface MarkovPrediction {
   pick: SizeLabel | null;
@@ -76,7 +75,14 @@ function distNumPrior(nums: number[]) {
  * Exact port of scripts/_model.py::predict_size
  */
 export function predictMarkov(historyNums: number[], cfg: MarkovConfig): MarkovPrediction {
-  if (historyNums.length < 3) {
+  const configuredWindow = cfg.train_window_draws;
+  const win = configuredWindow !== undefined ? Math.trunc(Number(configuredWindow)) : 1000;
+  if (!Number.isFinite(win) || win < 3) {
+    throw new ModelValidationError(`Invalid Markov train_window_draws: ${String(configuredWindow)}`);
+  }
+  const effectiveNums = historyNums.length > win ? historyNums.slice(-win) : historyNums;
+
+  if (effectiveNums.length < 3) {
     return {
       pick: null,
       candidate: "big",
@@ -86,7 +92,7 @@ export function predictMarkov(historyNums: number[], cfg: MarkovConfig): MarkovP
       abstained: true,
     };
   }
-  const labels = historyNums.map(sizeOf);
+  const labels = effectiveNums.map(sizeOf);
   const feats = cfg.features ?? {};
   const m1W = feats.markov_size_order_1?.weight ?? 0.3;
   const m2W = feats.markov_size_order_2?.weight ?? 0.45;
@@ -99,7 +105,7 @@ export function predictMarkov(historyNums: number[], cfg: MarkovConfig): MarkovP
   const p2 = labels.length >= 2 ? distMarkovBin(m2, labels.slice(-2)) : null;
   const p1 = distMarkovBin(m1, labels.slice(-1));
   const pr = distRecency(labels, recWin);
-  const pn = distNumPrior(historyNums);
+  const pn = distNumPrior(effectiveNums);
 
   let big = 0;
   let small = 0;
@@ -196,12 +202,67 @@ function erfcApprox(x: number): number {
   return x >= 0 ? ans : 2 - ans;
 }
 
+/** Log-gamma (Lanczos approximation) for exact binomial PMF computation */
+function logGamma(z: number): number {
+  const coeffs = [
+    76.18009172947146, -86.50532032941677, 24.01409824083091,
+    -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5,
+  ];
+  let x = z;
+  let y = z;
+  let tmp = x + 5.5;
+  tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (const c of coeffs) {
+    y += 1;
+    ser += c / y;
+  }
+  return -tmp + Math.log((2.5066282746310005 * ser) / x);
+}
+
+function binomPmf(k: number, n: number, p: number): number {
+  if (k < 0 || k > n) return 0;
+  if (p === 0) return k === 0 ? 1 : 0;
+  if (p === 1) return k === n ? 1 : 0;
+  const logC = logGamma(n + 1) - logGamma(k + 1) - logGamma(n - k + 1);
+  return Math.exp(logC + k * Math.log(p) + (n - k) * Math.log(1 - p));
+}
+
+/**
+ * Exact two-sided binomial p-value for n <= 2000 (matching scipy.stats.binomtest),
+ * and continuity-corrected normal approximation for large n > 2000.
+ */
 export function binomPValueTwoSided(hits: number, n: number, p = 0.5): number {
-  if (n <= 0) return 1;
+  if (n <= 0 || hits < 0 || hits > n) return 1;
+  if (n <= 2000) {
+    const obs = binomPmf(hits, n, p);
+    const tol = obs * (1 + 1e-7);
+    let sum = 0;
+    for (let i = 0; i <= n; i++) {
+      const prob = binomPmf(i, n, p);
+      if (prob <= tol) sum += prob;
+    }
+    return Math.min(1, Math.max(0, sum));
+  }
   const sd = Math.sqrt(n * p * (1 - p));
   if (sd === 0) return 1;
-  const z = Math.abs(hits - n * p) / sd;
+  const z = Math.max(0, Math.abs(hits - n * p) - 0.5) / sd;
   return Math.min(1, Math.max(0, erfcApprox(z / Math.SQRT2)));
+}
+
+/** Two-sided Wilson score confidence interval (default 95%, z = 1.959963984540054). */
+export function wilsonConfidenceInterval(
+  hits: number,
+  n: number,
+  z = 1.959963984540054,
+): { low: number; high: number } {
+  if (n <= 0) return { low: 0, high: 1 };
+  const pHat = hits / n;
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const center = (pHat + z2 / (2 * n)) / denom;
+  const half = (z * Math.sqrt((pHat * (1 - pHat) + z2 / (4 * n)) / n)) / denom;
+  return { low: Math.max(0, center - half), high: Math.min(1, center + half) };
 }
 
 export interface WalkForwardSummary {
@@ -213,6 +274,8 @@ export interface WalkForwardSummary {
   coverage: number;
   brier: number;
   p_value_vs_coin: number;
+  ci95_low: number | null;
+  ci95_high: number | null;
   edge_claim: boolean;
 }
 
@@ -249,6 +312,7 @@ export function runMarkovWalkForward(
   const accuracy = played > 0 ? hits / played : null;
   const coverage = n > 0 ? played / n : 0;
   const pVal = binomPValueTwoSided(hits, played, 0.5);
+  const ci = played > 0 ? wilsonConfidenceInterval(hits, played) : null;
   return {
     n_oos: n,
     n_played: played,
@@ -258,6 +322,8 @@ export function runMarkovWalkForward(
     coverage,
     brier: n > 0 ? brierSum / n : 0,
     p_value_vs_coin: pVal,
+    ci95_low: ci?.low ?? null,
+    ci95_high: ci?.high ?? null,
     edge_claim: Boolean(accuracy !== null && accuracy > 0.5 && pVal < 0.05 && played >= 50),
   };
 }

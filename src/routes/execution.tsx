@@ -62,8 +62,9 @@ function ExecutionPage() {
   const execFn = useServerFn(executeSignalForAccount);
 
   const dashQuery = useQuery({
-    queryKey: ["wingo-dashboard"],
+    queryKey: ["wingo-dashboard", user?.id ?? "anon"],
     queryFn: () => getDashboardSnapshot(),
+    enabled: Boolean(user),
   });
 
   const accountsQuery = useQuery({
@@ -348,9 +349,9 @@ function ExecutionPage() {
               </div>
               <div className="flex items-center justify-between pt-1">
                 <Label htmlFor="acc-dry" className="text-xs">
-                  Dry-Run Guardrail
+                  Dry-Run Guardrail (Research-Only Locked)
                 </Label>
-                <Switch id="acc-dry" checked={dryRun} onCheckedChange={setDryRun} />
+                <Switch id="acc-dry" checked={true} disabled onCheckedChange={() => setDryRun(true)} />
               </div>
               <div className="flex items-center justify-between">
                 <Label htmlFor="acc-match" className="text-xs">

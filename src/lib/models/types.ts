@@ -108,8 +108,16 @@ export interface LutFeatureDetail {
 
 export interface LutDetails {
   digit2: LutFeatureDetail;
+  size2: LutFeatureDetail;
   size3: LutFeatureDetail;
   color2: LutFeatureDetail;
+}
+
+export class ModelValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelValidationError";
+  }
 }
 
 export type SignalDetails =

@@ -1,0 +1,730 @@
+{
+  "fixture_source": "pre_project.zip (original Python modules + production trained states)",
+  "history_draws": [
+    {
+      "period_number": "20261117100052404",
+      "result_number": 8,
+      "color": "red",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052405",
+      "result_number": 3,
+      "color": "green",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052406",
+      "result_number": 8,
+      "color": "red",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052407",
+      "result_number": 9,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052408",
+      "result_number": 1,
+      "color": "green",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052409",
+      "result_number": 4,
+      "color": "red",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052410",
+      "result_number": 1,
+      "color": "green",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052411",
+      "result_number": 2,
+      "color": "red",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052412",
+      "result_number": 0,
+      "color": "violet",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052413",
+      "result_number": 9,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052414",
+      "result_number": 7,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052415",
+      "result_number": 0,
+      "color": "violet",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052416",
+      "result_number": 4,
+      "color": "red",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052417",
+      "result_number": 5,
+      "color": "violet",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052418",
+      "result_number": 0,
+      "color": "violet",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052419",
+      "result_number": 1,
+      "color": "green",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052420",
+      "result_number": 3,
+      "color": "green",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052421",
+      "result_number": 9,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052422",
+      "result_number": 5,
+      "color": "violet",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052423",
+      "result_number": 2,
+      "color": "red",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052424",
+      "result_number": 1,
+      "color": "green",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052425",
+      "result_number": 8,
+      "color": "red",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052426",
+      "result_number": 9,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052427",
+      "result_number": 0,
+      "color": "violet",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052428",
+      "result_number": 3,
+      "color": "green",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052429",
+      "result_number": 9,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052430",
+      "result_number": 6,
+      "color": "red",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052431",
+      "result_number": 4,
+      "color": "red",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052432",
+      "result_number": 5,
+      "color": "violet",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052433",
+      "result_number": 2,
+      "color": "red",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052434",
+      "result_number": 6,
+      "color": "red",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052435",
+      "result_number": 6,
+      "color": "red",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052436",
+      "result_number": 9,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052437",
+      "result_number": 7,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052438",
+      "result_number": 5,
+      "color": "violet",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052439",
+      "result_number": 2,
+      "color": "red",
+      "size": "small"
+    },
+    {
+      "period_number": "20261117100052440",
+      "result_number": 9,
+      "color": "green",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052441",
+      "result_number": 5,
+      "color": "violet",
+      "size": "big"
+    },
+    {
+      "period_number": "20261117100052442",
+      "result_number": 5,
+      "color": "violet",
+      "size": "big"
+    }
+  ],
+  "next_draw": {
+    "period_number": "20261117100052443",
+    "result_number": 5,
+    "color": "violet",
+    "size": "big"
+  },
+  "bayesian": {
+    "state_slice": {
+      "model_id": "wingo_30s_size_bayesian_order_mixture_v0",
+      "max_order": 10,
+      "tau": 20.0,
+      "alpha": 2.0,
+      "minimum_edge": 0.01083241576908161,
+      "tables": [
+        {},
+        {
+          "1": [
+            153436,
+            153042
+          ]
+        },
+        {
+          "1,1": [
+            76020,
+            77022
+          ]
+        },
+        {
+          "1,1,1": [
+            38045,
+            38977
+          ]
+        },
+        {
+          "0,1,1,1": [
+            18848,
+            19197
+          ]
+        },
+        {
+          "1,0,1,1,1": [
+            9579,
+            9868
+          ]
+        },
+        {
+          "1,1,0,1,1,1": [
+            4622,
+            4866
+          ]
+        },
+        {
+          "1,1,1,0,1,1,1": [
+            2147,
+            2457
+          ]
+        },
+        {
+          "1,1,1,1,0,1,1,1": [
+            1068,
+            1197
+          ]
+        },
+        {
+          "1,1,1,1,1,0,1,1,1": [
+            572,
+            583
+          ]
+        },
+        {
+          "0,1,1,1,1,1,0,1,1,1": [
+            290,
+            286
+          ]
+        }
+      ],
+      "last_period": "20261117100052448",
+      "n_rolling_updates": 13127
+    },
+    "expected": {
+      "pick": "big",
+      "edge": 0.009716977035870582,
+      "confidence": 0.009716977035870582,
+      "abstained": true,
+      "rule": "bayesian_order_mixture_edge_0.00971698",
+      "details": [
+        {
+          "order": 1,
+          "counts": [
+            153436,
+            153042
+          ],
+          "support": 306478,
+          "weight": 0.9999347467193913,
+          "edge": -0.0006427783687133481
+        },
+        {
+          "order": 2,
+          "counts": [
+            76020,
+            77022
+          ],
+          "support": 153042,
+          "weight": 0.9998693339953745,
+          "edge": 0.003273525606680372
+        },
+        {
+          "order": 3,
+          "counts": [
+            38045,
+            38977
+          ],
+          "support": 77022,
+          "weight": 0.9997404013395291,
+          "edge": 0.006049905226806485
+        },
+        {
+          "order": 4,
+          "counts": [
+            18848,
+            19197
+          ],
+          "support": 38045,
+          "weight": 0.9994745829502167,
+          "edge": 0.004586191489920899
+        },
+        {
+          "order": 5,
+          "counts": [
+            9579,
+            9868
+          ],
+          "support": 19447,
+          "weight": 0.9989726203318436,
+          "edge": 0.007428923962778278
+        },
+        {
+          "order": 6,
+          "counts": [
+            4622,
+            4866
+          ],
+          "support": 9488,
+          "weight": 0.997896508203618,
+          "edge": 0.012852928782132289
+        },
+        {
+          "order": 7,
+          "counts": [
+            2147,
+            2457
+          ],
+          "support": 4604,
+          "weight": 0.995674740484429,
+          "edge": 0.03363715277777779
+        },
+        {
+          "order": 8,
+          "counts": [
+            1068,
+            1197
+          ],
+          "support": 2265,
+          "weight": 0.9912472647702407,
+          "edge": 0.028426619656236274
+        },
+        {
+          "order": 9,
+          "counts": [
+            572,
+            583
+          ],
+          "support": 1155,
+          "weight": 0.9829787234042553,
+          "edge": 0.004745470232959459
+        },
+        {
+          "order": 10,
+          "counts": [
+            290,
+            286
+          ],
+          "support": 576,
+          "weight": 0.9664429530201343,
+          "edge": -0.0034482758620689724
+        }
+      ]
+    }
+  },
+  "accuracy_champion": {
+    "state_slice": {
+      "model_id": "wingo_30s_size_accuracy_champion",
+      "members": [
+        {
+          "name": "size_13_rolling",
+          "family": "size",
+          "order": 13,
+          "rolling": true
+        },
+        {
+          "name": "digit_4_static",
+          "family": "digit",
+          "order": 4,
+          "rolling": false
+        },
+        {
+          "name": "size_7_static",
+          "family": "size",
+          "order": 7,
+          "rolling": false
+        },
+        {
+          "name": "size_6_rolling",
+          "family": "size",
+          "order": 6,
+          "rolling": true
+        },
+        {
+          "name": "size_6_static",
+          "family": "size",
+          "order": 6,
+          "rolling": false
+        }
+      ],
+      "minimum_agreement": 5,
+      "fallback": 0,
+      "tables": {
+        "size_13_rolling": {
+          "1,0,1,0,1,1,1,1,1,0,1,1,1": [
+            33,
+            43
+          ]
+        },
+        "digit_4_static": {
+          "2,9,5,5": [
+            31,
+            29
+          ]
+        },
+        "size_7_static": {
+          "1,1,1,0,1,1,1": [
+            2109,
+            2423
+          ]
+        },
+        "size_6_rolling": {
+          "1,1,0,1,1,1": [
+            4951,
+            5215
+          ]
+        },
+        "size_6_static": {
+          "1,1,0,1,1,1": [
+            4507,
+            4772
+          ]
+        }
+      },
+      "last_period": "20261117100052448",
+      "n_rolling_updates": 58347
+    },
+    "expected": {
+      "pick": "big",
+      "agreement": 4,
+      "votes": 5,
+      "abstained": true,
+      "rule": "ensemble_agreement_4_of_5",
+      "details": [
+        {
+          "member": "size_13_rolling",
+          "pick": "big",
+          "counts": [
+            33,
+            43
+          ]
+        },
+        {
+          "member": "digit_4_static",
+          "pick": "small",
+          "counts": [
+            31,
+            29
+          ]
+        },
+        {
+          "member": "size_7_static",
+          "pick": "big",
+          "counts": [
+            2109,
+            2423
+          ]
+        },
+        {
+          "member": "size_6_rolling",
+          "pick": "big",
+          "counts": [
+            4951,
+            5215
+          ]
+        },
+        {
+          "member": "size_6_static",
+          "pick": "big",
+          "counts": [
+            4507,
+            4772
+          ]
+        }
+      ]
+    }
+  },
+  "lut_frozen": {
+    "tables_slice": {
+      "digit2": {
+        "5|5": {
+          "big": 2077,
+          "small": 2068
+        }
+      },
+      "size2": {
+        "big|big": {
+          "big": 52430,
+          "small": 51748
+        }
+      },
+      "size3": {
+        "big|big|big": {
+          "big": 26499,
+          "small": 25931
+        }
+      },
+      "color2": {
+        "violet|violet": {
+          "big": 8243,
+          "small": 8275
+        }
+      }
+    },
+    "expected_by_family": {
+      "digit2": {
+        "pick": "big",
+        "confidence": 0.5010856453558504,
+        "rule": "digit2"
+      },
+      "size2": {
+        "pick": "big",
+        "confidence": 0.5032732438710669,
+        "rule": "size2"
+      },
+      "size3": {
+        "pick": "big",
+        "confidence": 0.5054167461377074,
+        "rule": "size3"
+      },
+      "color2": {
+        "pick": "small",
+        "confidence": 0.5009686402712192,
+        "rule": "color2"
+      },
+      "agree_d2_s3": {
+        "pick": "big",
+        "confidence": 0.5010856453558504,
+        "rule": "agree_d2_s3"
+      },
+      "agree_d2_s3_c2": {
+        "pick": null,
+        "confidence": 0.5009686402712192,
+        "rule": "abstain_disagree"
+      }
+    }
+  },
+  "lut_rolling": {
+    "tables_slice": {
+      "digit2": {
+        "5|5": {
+          "big": 2949,
+          "small": 2909
+        }
+      },
+      "size2": {
+        "big|big": {
+          "big": 73492,
+          "small": 72593
+        }
+      },
+      "size3": {
+        "big|big|big": {
+          "big": 37166,
+          "small": 36325
+        }
+      },
+      "color2": {
+        "violet|violet": {
+          "big": 11684,
+          "small": 11714
+        }
+      }
+    },
+    "expected": {
+      "pick": null,
+      "confidence": 0.5006410804342252,
+      "rule": "abstain_disagree"
+    }
+  },
+  "markov_v1": {
+    "config": {
+      "model_id": "wingo_30s_size_v1",
+      "game": "wingo",
+      "interval": "30s",
+      "target": "size",
+      "train_window_draws": 1000,
+      "step": "single_period_only",
+      "features": {
+        "markov_size_order_1": {
+          "weight": 0.3
+        },
+        "markov_size_order_2": {
+          "weight": 0.45
+        },
+        "recency_size_window": {
+          "weight": 0.18,
+          "window": 120
+        },
+        "digit_to_next_size": {
+          "weight": 0.07
+        },
+        "streak_assist": {
+          "enabled": false,
+          "note": "disabled until walk-forward proves edge"
+        }
+      },
+      "created_at_utc": "2026-10-24T00:00:00Z"
+    },
+    "expected": {
+      "pick": "small",
+      "confidence": 0.511985957763846,
+      "probs": {
+        "big": 0.48801404223615397,
+        "small": 0.511985957763846
+      },
+      "rule": "markov_blend",
+      "abstained": false
+    }
+  },
+  "markov_v2": {
+    "config": {
+      "model_id": "wingo_30s_size_v2",
+      "game": "wingo",
+      "interval": "30s",
+      "target": "size",
+      "train_window_draws": 1000,
+      "step": "single_period_only",
+      "features": {
+        "markov_size_order_1": {
+          "weight": 0.28
+        },
+        "markov_size_order_2": {
+          "weight": 0.4
+        },
+        "recency_size_window": {
+          "weight": 0.17,
+          "window": 120
+        },
+        "digit_to_next_size": {
+          "weight": 0.15
+        }
+      },
+      "calibration": {
+        "rolling_big_window": 400,
+        "shrink_toward_base_rate": 0.45,
+        "symmetrize_extreme_bias": true,
+        "bias_pull_threshold": 0.1
+      },
+      "abstain": {
+        "enabled": true,
+        "min_edge": 0.02,
+        "comment": "Bet only when |p_big - 0.5| >= 0.02 (conf >= 0.52). OOS ~50% \u2014 use supervisor kill/streak gates live."
+      },
+      "created_at_utc": "2026-10-24T00:00:00Z"
+    },
+    "expected": {
+      "pick": null,
+      "confidence": 0.5022572483740121,
+      "probs": {
+        "big": 0.5022572483740121,
+        "small": 0.497742751625988
+      },
+      "rule": "abstain_low_edge",
+      "abstained": true
+    }
+  }
+}

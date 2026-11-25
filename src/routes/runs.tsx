@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   CartesianGrid,
   Legend,
@@ -25,15 +25,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { formatPct } from "@/components/signal-badges";
+import { useAuth } from "@/hooks/use-auth";
 import { evaluateStopGate } from "@/lib/models/markov";
 import { getHourlyRunsData } from "@/functions/wingo.functions";
-
-const hourlyRunsQueryOptions = queryOptions({
-  queryKey: ["wingo-hourly-runs"],
-  queryFn: () => getHourlyRunsData(),
-  staleTime: 30_000,
-});
 
 const TRACK_LABELS: Record<string, string> = {
   paper_bayesian: "Paper Bayesian",
@@ -58,19 +54,25 @@ export const Route = createFileRoute("/runs")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(hourlyRunsQueryOptions),
   component: HourlyRunsPage,
 });
 
 function HourlyRunsPage() {
-  const { data } = useSuspenseQuery(hourlyRunsQueryOptions);
+  const { user, loading: authLoading } = useAuth();
+  const runsQuery = useQuery({
+    queryKey: ["wingo-hourly-runs", user?.id ?? "anon"],
+    queryFn: () => getHourlyRunsData(),
+    enabled: Boolean(user),
+    staleTime: 30_000,
+  });
+  const runs = runsQuery.data?.runs ?? [];
   const [track, setTrack] = useState<string>("paper_bayesian");
   const [simBets, setSimBets] = useState("10");
   const [simHits, setSimHits] = useState("8");
 
   const trackSummaries = useMemo(() => {
     const byTrack = new Map<string, { hours: number; hits: number; bets: number; abstains: number }>();
-    for (const r of data.runs) {
+    for (const r of runs) {
       const cur = byTrack.get(r.track) ?? { hours: 0, hits: 0, bets: 0, abstains: 0 };
       cur.hours += 1;
       cur.hits += r.hits;
@@ -85,11 +87,11 @@ function HourlyRunsPage() {
       accuracy: val.bets > 0 ? val.hits / val.bets : null,
       coverage: val.bets + val.abstains > 0 ? val.bets / (val.bets + val.abstains) : null,
     }));
-  }, [data.runs]);
+  }, [runs]);
 
   const filteredRuns = useMemo(
-    () => data.runs.filter((r) => r.track === track),
-    [data.runs, track],
+    () => runs.filter((r) => r.track === track),
+    [runs, track],
   );
 
   const curveData = useMemo(() => {
@@ -114,12 +116,19 @@ function HourlyRunsPage() {
 
   const gateResult = evaluateStopGate(Math.max(0, Number(simBets) || 0), Math.max(0, Number(simHits) || 0));
 
+  if (authLoading || !user || (runsQuery.isLoading && !runsQuery.data)) {
+    return <OperatorAccessGate loading={authLoading || runsQuery.isLoading} user={user} pageTitle="Hourly Paper Runs" />;
+  }
+  if (!runsQuery.data || !runsQuery.data.authorized) {
+    return <OperatorAccessGate loading={false} user={user} authorized={false} pageTitle="Hourly Paper Runs" />;
+  }
+
   return (
     <div className="space-y-6">
       <section className="border-b border-border pb-4">
         <h1 className="text-2xl font-bold tracking-tight">Hourly Paper Runs & Scoreboard</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {data.runs.length} historical sessions migrated from launchd supervisor telemetry across 5 model tracks
+          {runs.length} historical sessions migrated from launchd supervisor telemetry across 5 model tracks
         </p>
       </section>
 

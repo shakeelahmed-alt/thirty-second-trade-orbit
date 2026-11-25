@@ -15,6 +15,13 @@
       "when": 1795629861648,
       "tag": "0001_restrict_operator_table_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795633103243,
+      "tag": "0002_harden_research_integrity_and_rls",
+      "breakpoints": true
     }
   ]
 }

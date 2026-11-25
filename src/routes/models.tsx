@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
@@ -25,16 +25,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { formatPct, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
 import type { BayesianOrderDetail, ChampionMemberVote } from "@/lib/models/types";
 import { getDashboardSnapshot, runWalkForwardBacktest } from "@/functions/wingo.functions";
-
-const dashboardQueryOptions = queryOptions({
-  queryKey: ["wingo-dashboard"],
-  queryFn: () => getDashboardSnapshot(),
-  staleTime: 10_000,
-});
 
 export const Route = createFileRoute("/models")({
   head: () => ({
@@ -51,13 +46,18 @@ export const Route = createFileRoute("/models")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQueryOptions),
   component: ModelsLabPage,
 });
 
 function ModelsLabPage() {
-  const { data } = useSuspenseQuery(dashboardQueryOptions);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const dashQuery = useQuery({
+    queryKey: ["wingo-dashboard", user?.id ?? "anon"],
+    queryFn: () => getDashboardSnapshot(),
+    enabled: Boolean(user),
+    staleTime: 10_000,
+  });
+  const data = dashQuery.data;
   const queryClient = useQueryClient();
   const backtestFn = useServerFn(runWalkForwardBacktest);
 
@@ -74,6 +74,8 @@ function ModelsLabPage() {
       coverage: number;
       brier: number;
       p_value_vs_coin: number;
+      ci95_low: number | null;
+      ci95_high: number | null;
       edge_claim: boolean;
     };
   } | null>(null);
@@ -107,6 +109,13 @@ function ModelsLabPage() {
       return;
     }
     btMutation.mutate();
+  }
+
+  if (authLoading || !user || (dashQuery.isLoading && !data)) {
+    return <OperatorAccessGate loading={authLoading || dashQuery.isLoading} user={user} pageTitle="Models & Walk-Forward Lab" />;
+  }
+  if (!data || !data.authorized) {
+    return <OperatorAccessGate loading={false} user={user} authorized={false} pageTitle="Models & Walk-Forward Lab" />;
   }
 
   const bayesianSig = data.signals.find((s) => s.family === "bayesian_mixture");
@@ -390,29 +399,42 @@ function ModelsLabPage() {
           </form>
 
           {lastResult && (
-            <div className="grid gap-3 rounded-lg border border-border bg-muted/40 p-4 sm:grid-cols-5 tabular-nums-mono text-xs">
-              <div>
-                <div className="text-muted-foreground">Selective Acc</div>
-                <div className="text-base font-semibold">{formatPct(lastResult.summary.accuracy)}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Played / OOS</div>
-                <div className="text-base font-semibold">
-                  {lastResult.summary.n_played} / {lastResult.summary.n_oos}
+            <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-4">
+              <div className="grid gap-3 sm:grid-cols-6 tabular-nums-mono text-xs">
+                <div>
+                  <div className="text-muted-foreground">Selective Acc</div>
+                  <div className="text-base font-semibold">{formatPct(lastResult.summary.accuracy)}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">95% Wilson CI</div>
+                  <div className="text-base font-semibold">
+                    {lastResult.summary.ci95_low !== null && lastResult.summary.ci95_high !== null
+                      ? `${(lastResult.summary.ci95_low * 100).toFixed(1)}–${(lastResult.summary.ci95_high * 100).toFixed(1)}%`
+                      : "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Played / OOS</div>
+                  <div className="text-base font-semibold">
+                    {lastResult.summary.n_played} / {lastResult.summary.n_oos}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Coverage</div>
+                  <div className="text-base font-semibold">{formatPct(lastResult.summary.coverage, 1)}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Brier Score</div>
+                  <div className="text-base font-semibold">{lastResult.summary.brier.toFixed(4)}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Exact p-value</div>
+                  <div className="text-base font-semibold">{lastResult.summary.p_value_vs_coin.toFixed(4)}</div>
                 </div>
               </div>
-              <div>
-                <div className="text-muted-foreground">Coverage</div>
-                <div className="text-base font-semibold">{formatPct(lastResult.summary.coverage, 1)}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Brier Score</div>
-                <div className="text-base font-semibold">{lastResult.summary.brier.toFixed(4)}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">p-value vs 50%</div>
-                <div className="text-base font-semibold">{lastResult.summary.p_value_vs_coin.toFixed(4)}</div>
-              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Research caution: historical p-values alone do not establish reliable out-of-sample future edge.
+              </p>
             </div>
           )}
         </CardContent>

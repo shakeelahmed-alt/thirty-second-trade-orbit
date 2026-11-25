@@ -1,44 +1,39 @@
 import { createServerFn } from "@tanstack/react-start";
-import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { updateAccuracyChampionState } from "@/lib/models/accuracy-champion";
 import { signLotteryPayload, toBetContent } from "@/lib/models/basant-sign";
 import { updateBayesianState } from "@/lib/models/bayesian";
-import { nextPeriodNumber, predictWithModel, type ModelRecord } from "@/lib/models/engine";
+import {
+  detectPeriodGap,
+  nextPeriodNumber,
+  predictWithModel,
+  validateAccuracyChampionState,
+  validateBayesianState,
+  validateLutPayload,
+  validateMarkovConfig,
+  type ModelRecord,
+} from "@/lib/models/engine";
 import { updateLutState } from "@/lib/models/lut";
 import { runMarkovWalkForward } from "@/lib/models/markov";
 import {
   colorOfDigit,
   sizeOf,
-  type AccuracyChampionState,
-  type BayesianMixtureState,
   type DrawRow,
-  type LutStatePayload,
-  type MarkovConfig,
   type ModelFamily,
   type ModelSignal,
   type SizeLabel,
 } from "@/lib/models/types";
 
-function createPublicSupabase() {
-  const url = process.env["SUPABASE_URL"];
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
-  if (!url || !key) throw new Error("Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY");
-  return createClient<Database>(url, key, {
-    auth: { persistSession: false },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) {
-          h.delete("Authorization");
-        }
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
+/** Verify caller holds operator or admin role via user-scoped RLS client (never supabaseAdmin). */
+async function hasOperatorAccess(supabase: SupabaseClient<Database>, userId: string): Promise<boolean> {
+  const [opRes, admRes] = await Promise.all([
+    supabase.rpc("has_role", { _user_id: userId, _role: "operator" }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+  ]);
+  return Boolean(opRes.data || admRes.data);
 }
 
 function mapDrawRow(row: {
@@ -74,78 +69,102 @@ function toModelRecord(row: Database["public"]["Tables"]["model_configs"]["Row"]
   };
 }
 
-export const getDashboardSnapshot = createServerFn({ method: "GET" }).handler(async () => {
-  const sb = createPublicSupabase();
+export const getDashboardSnapshot = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase: sb, userId } = context;
+    const authorized = await hasOperatorAccess(sb, userId);
+    if (!authorized) {
+      return {
+        authorized: false as const,
+        latestPeriod: "0",
+        nextPeriod: "0",
+        totalDraws: 0,
+        totalHourlyRuns: 0,
+        latestDraws: [] as DrawRow[],
+        models: [],
+        signals: [] as ModelSignal[],
+        recentPredictions: [],
+        hasLiveBasantSecret: false,
+      };
+    }
 
-  const [modelsRes, drawsRes, predsRes, drawCountRes, runsCountRes] = await Promise.all([
-    sb.from("model_configs").select("*").order("cumulative_bets", { ascending: false }),
-    sb
-      .from("draws")
-      .select("period_number,result_number,color,size,drawn_at")
-      .order("period_number", { ascending: false })
-      .limit(1050),
-    sb
-      .from("predictions")
-      .select(
-        "prediction_id,model_id,run_mode,period_number,issued_at_utc,predicted_size,candidate_size,abstained,edge,confidence,agreement,votes,rule,actual_number,actual_size,hit,resolved_at_utc",
-      )
-      .order("issued_at_utc", { ascending: false })
-      .limit(25),
-    sb.from("draws").select("id", { count: "exact", head: true }),
-    sb.from("hourly_runs").select("id", { count: "exact", head: true }),
-  ]);
+    const [modelsRes, drawsRes, predsRes, drawCountRes, runsCountRes] = await Promise.all([
+      sb.from("model_configs").select("*").order("cumulative_bets", { ascending: false }),
+      sb
+        .from("draws")
+        .select("period_number,result_number,color,size,drawn_at")
+        .order("period_number", { ascending: false })
+        .limit(1050),
+      sb
+        .from("predictions")
+        .select(
+          "prediction_id,model_id,run_mode,period_number,issued_at_utc,predicted_size,candidate_size,abstained,edge,confidence,agreement,votes,rule,actual_number,actual_size,hit,resolved_at_utc",
+        )
+        .order("issued_at_utc", { ascending: false })
+        .limit(25),
+      sb.from("draws").select("id", { count: "exact", head: true }),
+      sb.from("hourly_runs").select("id", { count: "exact", head: true }),
+    ]);
 
-  if (modelsRes.error) throw new Error(modelsRes.error.message);
-  if (drawsRes.error) throw new Error(drawsRes.error.message);
+    if (modelsRes.error) throw new Error(modelsRes.error.message);
+    if (drawsRes.error) throw new Error(drawsRes.error.message);
 
-  const sortedDraws = [...(drawsRes.data ?? [])].reverse().map(mapDrawRow);
-  const latestDraws = (drawsRes.data ?? []).slice(0, 24).map(mapDrawRow);
-  const rawModels = modelsRes.data ?? [];
+    const sortedDraws = [...(drawsRes.data ?? [])].reverse().map(mapDrawRow);
+    const latestDraws = (drawsRes.data ?? []).slice(0, 24).map(mapDrawRow);
+    const rawModels = modelsRes.data ?? [];
 
-  const signals: ModelSignal[] = rawModels.map((m) =>
-    predictWithModel(toModelRecord(m), sortedDraws),
-  );
+    const signals: ModelSignal[] = rawModels.map((m) =>
+      predictWithModel(toModelRecord(m), sortedDraws),
+    );
 
-  const models = rawModels.map((m) => ({
-    model_id: m.model_id,
-    display_name: m.display_name,
-    family: m.family as ModelFamily,
-    status: m.status,
-    online_update: m.online_update,
-    watermark_period: m.watermark_period,
-    n_rolling_updates: m.n_rolling_updates,
-    cumulative_hits: m.cumulative_hits,
-    cumulative_bets: m.cumulative_bets,
-    cumulative_abstains: m.cumulative_abstains,
-    updated_at: m.updated_at,
-  }));
+    const models = rawModels.map((m) => ({
+      model_id: m.model_id,
+      display_name: m.display_name,
+      family: m.family as ModelFamily,
+      status: m.status,
+      online_update: m.online_update,
+      watermark_period: m.watermark_period,
+      n_rolling_updates: m.n_rolling_updates,
+      cumulative_hits: m.cumulative_hits,
+      cumulative_bets: m.cumulative_bets,
+      cumulative_abstains: m.cumulative_abstains,
+      updated_at: m.updated_at,
+    }));
 
-  const latestPeriod = latestDraws[0]?.period_number ?? "0";
-  return {
-    latestPeriod,
-    nextPeriod: nextPeriodNumber(latestPeriod),
-    totalDraws: drawCountRes.count ?? sortedDraws.length,
-    totalHourlyRuns: runsCountRes.count ?? 0,
-    latestDraws,
-    models,
-    signals,
-    recentPredictions: predsRes.data ?? [],
-    hasLiveBasantSecret: Boolean(process.env["BASANT_LOTTERY_TOKEN"]),
-  };
-});
+    const latestPeriod = latestDraws[0]?.period_number ?? "0";
+    return {
+      authorized: true as const,
+      latestPeriod,
+      nextPeriod: nextPeriodNumber(latestPeriod),
+      totalDraws: drawCountRes.count ?? sortedDraws.length,
+      totalHourlyRuns: runsCountRes.count ?? 0,
+      latestDraws,
+      models,
+      signals,
+      recentPredictions: predsRes.data ?? [],
+      hasLiveBasantSecret: false,
+    };
+  });
 
-export const getHourlyRunsData = createServerFn({ method: "GET" }).handler(async () => {
-  const sb = createPublicSupabase();
-  const { data, error } = await sb
-    .from("hourly_runs")
-    .select("*")
-    .order("hour_local", { ascending: true })
-    .limit(1000);
-  if (error) throw new Error(error.message);
-  return { runs: data ?? [] };
-});
+export const getHourlyRunsData = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase: sb, userId } = context;
+    if (!(await hasOperatorAccess(sb, userId))) {
+      return { authorized: false as const, runs: [] };
+    }
+    const { data, error } = await sb
+      .from("hourly_runs")
+      .select("*")
+      .order("hour_local", { ascending: true })
+      .limit(1000);
+    if (error) throw new Error(error.message);
+    return { authorized: true as const, runs: data ?? [] };
+  });
 
 export const getDrawsAndResearch = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (
       input:
@@ -153,8 +172,11 @@ export const getDrawsAndResearch = createServerFn({ method: "GET" })
         | undefined,
     ) => input ?? {},
   )
-  .handler(async ({ data }) => {
-    const sb = createPublicSupabase();
+  .handler(async ({ data, context }) => {
+    const { supabase: sb, userId } = context;
+    if (!(await hasOperatorAccess(sb, userId))) {
+      return { authorized: false as const, totalDraws: 0, draws: [], reports: [] };
+    }
     let q = sb
       .from("draws")
       .select("period_number,result_number,color,size,source,drawn_at,created_at")
@@ -178,6 +200,7 @@ export const getDrawsAndResearch = createServerFn({ method: "GET" })
     if (reportsRes.error) throw new Error(reportsRes.error.message);
 
     return {
+      authorized: true as const,
       totalDraws: countRes.count ?? 0,
       draws: drawsRes.data ?? [],
       reports: reportsRes.data ?? [],
@@ -224,25 +247,31 @@ export const recordDrawAndResolve = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => recordDrawSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
+    if (!(await hasOperatorAccess(supabase, userId))) {
+      throw new Error("Operator or admin role is required to record draws.");
+    }
     const size: SizeLabel = sizeOf(data.result_number);
     const color = data.color ?? colorOfDigit(data.result_number);
     const nowIso = new Date().toISOString();
 
-    const { error: upsertErr } = await supabase.from("draws").upsert(
-      {
-        game: "wingo",
-        interval: "30s",
-        period_number: data.period_number,
-        result_number: data.result_number,
-        color,
-        size,
-        source: data.source,
-        drawn_at: nowIso,
-      },
-      { onConflict: "game,interval,period_number" },
-    );
-    if (upsertErr) throw new Error(upsertErr.message);
+    // Append-only insert: historical draws are immutable once recorded
+    const { error: insertErr } = await supabase.from("draws").insert({
+      game: "wingo",
+      interval: "30s",
+      period_number: data.period_number,
+      result_number: data.result_number,
+      color,
+      size,
+      source: data.source,
+      drawn_at: nowIso,
+    });
+    if (insertErr) {
+      if (insertErr.code === "23505") {
+        throw new Error(`Period ${data.period_number} is already recorded in the immutable draws ledger.`);
+      }
+      throw new Error(insertErr.message);
+    }
 
     // Resolve pending predictions matching this period
     const { data: pending, error: pendErr } = await supabase
@@ -294,6 +323,8 @@ export const recordDrawAndResolve = createServerFn({ method: "POST" })
 
     const preceding = [...(recentDraws ?? [])].reverse().map(mapDrawRow);
     const precedingNums = preceding.map((d) => d.result_number);
+    const prevPeriod = preceding[preceding.length - 1]?.period_number ?? null;
+    const gapInfo = detectPeriodGap(prevPeriod, data.period_number);
     const resolvedDraw: DrawRow = {
       period_number: data.period_number,
       result_number: data.result_number,
@@ -302,60 +333,56 @@ export const recordDrawAndResolve = createServerFn({ method: "POST" })
       drawn_at: nowIso,
     };
 
-    const { data: onlineModels } = await supabase
-      .from("model_configs")
-      .select("*")
-      .eq("online_update", true);
-
     let modelsUpdated = 0;
-    for (const m of onlineModels ?? []) {
-      const delta = modelDeltas.get(m.model_id) ?? { hits: 0, bets: 0, abstains: 0 };
-      let nextState = m.state_json;
-      let nextWatermark = m.watermark_period;
-      let nextUpdates = m.n_rolling_updates;
-
-      if (m.family === "bayesian_mixture" && m.state_json) {
-        const updated = updateBayesianState(
-          m.state_json as unknown as BayesianMixtureState,
-          precedingNums,
-          resolvedDraw,
-        );
-        nextState = updated as unknown as Json;
-        nextWatermark = updated.last_period;
-        nextUpdates = updated.n_rolling_updates;
-      } else if (m.family === "accuracy_champion" && m.state_json) {
-        const updated = updateAccuracyChampionState(
-          m.state_json as unknown as AccuracyChampionState,
-          precedingNums,
-          resolvedDraw,
-        );
-        nextState = updated as unknown as Json;
-        nextWatermark = updated.last_period;
-        nextUpdates = updated.n_rolling_updates;
-      } else if (m.family === "lut_rolling" && m.state_json) {
-        const updated = updateLutState(
-          m.state_json as unknown as LutStatePayload,
-          preceding,
-          resolvedDraw,
-        );
-        nextState = updated as unknown as Json;
-        nextWatermark = updated.meta?.last_period ?? nextWatermark;
-        nextUpdates = Number(updated.meta?.n_rolling_updates ?? nextUpdates);
-      }
-
-      await supabase
+    if (!gapInfo.hasGap) {
+      const { data: onlineModels } = await supabase
         .from("model_configs")
-        .update({
-          state_json: nextState,
-          watermark_period: nextWatermark,
-          n_rolling_updates: nextUpdates,
-          cumulative_hits: m.cumulative_hits + delta.hits,
-          cumulative_bets: m.cumulative_bets + delta.bets,
-          cumulative_abstains: m.cumulative_abstains + delta.abstains,
-          updated_at: nowIso,
-        })
-        .eq("model_id", m.model_id);
-      modelsUpdated++;
+        .select("*")
+        .eq("online_update", true);
+
+      // Model configs are read-only for clients; use service role only after operator check above
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      for (const m of onlineModels ?? []) {
+        const delta = modelDeltas.get(m.model_id) ?? { hits: 0, bets: 0, abstains: 0 };
+        let nextState = m.state_json;
+        let nextWatermark = m.watermark_period;
+        let nextUpdates = m.n_rolling_updates;
+
+        if (m.family === "bayesian_mixture") {
+          const valid = validateBayesianState(m.state_json, m.model_id);
+          const updated = updateBayesianState(valid, precedingNums, resolvedDraw);
+          nextState = updated as unknown as Json;
+          nextWatermark = updated.last_period;
+          nextUpdates = updated.n_rolling_updates;
+        } else if (m.family === "accuracy_champion") {
+          const valid = validateAccuracyChampionState(m.state_json, m.model_id);
+          const updated = updateAccuracyChampionState(valid, precedingNums, resolvedDraw);
+          nextState = updated as unknown as Json;
+          nextWatermark = updated.last_period;
+          nextUpdates = updated.n_rolling_updates;
+        } else if (m.family === "lut_rolling") {
+          const valid = validateLutPayload(m.state_json, m.model_id);
+          const updated = updateLutState(valid, preceding, resolvedDraw);
+          nextState = updated as unknown as Json;
+          nextWatermark = updated.meta?.last_period ?? nextWatermark;
+          nextUpdates = Number(updated.meta?.n_rolling_updates ?? nextUpdates);
+        }
+
+        const { error: updModelErr } = await supabaseAdmin
+          .from("model_configs")
+          .update({
+            state_json: nextState,
+            watermark_period: nextWatermark,
+            n_rolling_updates: nextUpdates,
+            cumulative_hits: m.cumulative_hits + delta.hits,
+            cumulative_bets: m.cumulative_bets + delta.bets,
+            cumulative_abstains: m.cumulative_abstains + delta.abstains,
+            updated_at: nowIso,
+          })
+          .eq("model_id", m.model_id);
+        if (updModelErr) throw new Error(updModelErr.message);
+        modelsUpdated++;
+      }
     }
 
     return {
@@ -365,6 +392,8 @@ export const recordDrawAndResolve = createServerFn({ method: "POST" })
       resolvedCount,
       hitCount,
       modelsUpdated,
+      gapDetected: gapInfo.hasGap,
+      missingPeriods: gapInfo.missingCount,
     };
   });
 
@@ -377,6 +406,9 @@ export const issuePredictionsForNextPeriod = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => issueSignalsSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    if (!(await hasOperatorAccess(supabase, userId))) {
+      throw new Error("Operator or admin role is required to issue predictions.");
+    }
     const [modelsRes, drawsRes] = await Promise.all([
       data.model_ids
         ? supabase.from("model_configs").select("*").in("model_id", data.model_ids)
@@ -441,6 +473,9 @@ export const runWalkForwardBacktest = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => backtestSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    if (!(await hasOperatorAccess(supabase, userId))) {
+      throw new Error("Operator or admin role is required to run walk-forward evaluations.");
+    }
     const [modelRes, drawsRes] = await Promise.all([
       supabase.from("model_configs").select("*").eq("model_id", data.model_id).single(),
       supabase
@@ -454,7 +489,7 @@ export const runWalkForwardBacktest = createServerFn({ method: "POST" })
 
     const sorted = [...(drawsRes.data ?? [])].reverse();
     const nums = sorted.map((d) => d.result_number);
-    const cfg = structuredClone(modelRes.data.config_json) as unknown as MarkovConfig;
+    const cfg = validateMarkovConfig(structuredClone(modelRes.data.config_json), data.model_id);
     if (data.min_edge !== undefined && cfg.abstain) {
       cfg.abstain.min_edge = data.min_edge;
     }
@@ -509,9 +544,9 @@ export const upsertBettingAccount = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => accountSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    if (data.live && !data.dry_run && !process.env["BASANT_LOTTERY_TOKEN"]) {
+    if (data.live || !data.dry_run) {
       throw new Error(
-        "Live placement requires BASANT_LOTTERY_TOKEN in Project Secrets. Keep dry_run enabled until configured.",
+        "Real-money live execution is permanently disabled in research-only mode. Keep dry_run enabled and live disabled.",
       );
     }
     const { data: row, error } = await supabase
@@ -607,31 +642,7 @@ export const executeSignalForAccount = createServerFn({ method: "POST" })
     let responseSummary = `Signed payload ready (sig=${String(signedPayload["signature"]).slice(0, 12)}…)`;
 
     if (account.live && !account.dry_run) {
-      const lotteryToken = process.env["BASANT_LOTTERY_TOKEN"];
-      if (!lotteryToken) {
-        status = "failed";
-        responseSummary = "Missing BASANT_LOTTERY_TOKEN secret";
-      } else {
-        const apiBase = process.env["LOTTERY_API_BASE"] ?? "https://api.ar-lottery01.com";
-        try {
-          const resp = await fetch(`${apiBase}/api/Lottery/WinGoBet`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${lotteryToken}`,
-              "Content-Type": "application/json",
-              Origin: "https://www.basantgame.bet",
-              Referer: "https://www.basantgame.bet/",
-            },
-            body: JSON.stringify(signedPayload),
-          });
-          const text = await resp.text();
-          status = resp.ok ? "placed" : "failed";
-          responseSummary = text.slice(0, 200);
-        } catch (err) {
-          status = "error";
-          responseSummary = err instanceof Error ? err.message : "Network error";
-        }
-      }
+      throw new Error("Real-money live wagering is permanently disabled in research-only mode.");
     }
 
     const predictionId = crypto.randomUUID();
