@@ -90,18 +90,21 @@ function CommandCenterPage() {
       value: health?.totalStoredRecords.toLocaleString() ?? "—",
       detail: `${health?.archiveRecordCount.toLocaleString() ?? "—"} archive records`,
       icon: Database,
+      tone: "bg-primary/10 text-primary",
     },
     {
       label: "Actual live outcomes",
       value: health?.liveIngestedRecordCount.toLocaleString() ?? "—",
       detail: "Completed public results only",
       icon: Radio,
+      tone: "bg-signal-big-soft text-signal-big",
     },
     {
       label: "Missing periods",
       value: health?.missingPeriodsTotal.toLocaleString() ?? "—",
       detail: "Historical break + live gaps",
       icon: AlertTriangle,
+      tone: "bg-signal-small-soft text-signal-small",
     },
     {
       label: "Scheduler heartbeat",
@@ -113,6 +116,7 @@ function CommandCenterPage() {
             : "Unverified",
       detail: "Every minute · persisted deliveries",
       icon: ShieldCheck,
+      tone: "bg-primary/10 text-primary",
     },
   ];
   const chart = data.models.map((m) => ({
@@ -139,14 +143,18 @@ function CommandCenterPage() {
       </section>
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((k) => (
-          <Card key={k.label}>
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>{k.label}</span>
-                <k.icon className="h-4 w-4 text-primary" />
+          <Card key={k.label} className="min-w-0">
+            <CardContent className="flex items-start gap-3 p-5">
+              <span
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${k.tone}`}
+              >
+                <k.icon className="h-6 w-6" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">{k.label}</p>
+                <p className="mt-2 break-words font-mono text-2xl font-medium">{k.value}</p>
+                <p className="mt-2 text-[11px] text-muted-foreground">{k.detail}</p>
               </div>
-              <p className="mt-4 font-mono text-2xl font-medium">{k.value}</p>
-              <p className="mt-2 text-[11px] text-muted-foreground">{k.detail}</p>
             </CardContent>
           </Card>
         ))}

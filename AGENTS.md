@@ -41,3 +41,4 @@ use the editor.
 - Keep dashboard research aggregation pure under `src/lib/research/` and use authenticated read-only evidence functions under `src/functions/`; never mutate original model states to produce dashboard metrics.
 - Exclude unverifiable, late, future-data and repeated prediction evidence from research aggregates; bound streaks by model, track, missing periods and abstentions so displayed statistics cannot imply continuous coverage.
 - Label Cloud usage snapshots with their measurement window and keep runtime credits separate from estimates and cash billing; do not expose privileged metering access to browser users.
+- Keep the shared brand header above the sidebar/content row and offset the desktop sidebar below it so navigation remains available without overlapping the header.

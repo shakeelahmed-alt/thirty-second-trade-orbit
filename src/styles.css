@@ -204,10 +204,10 @@
   --background: oklch(0.13 0.015 258);
   --card: oklch(0.175 0.018 258);
   --sidebar: oklch(0.115 0.01 258);
-  --primary: oklch(0.76 0.12 190);
+  --primary: oklch(0.7 0.17 258);
   --primary-foreground: oklch(0.14 0.015 258);
   --sidebar-primary: var(--primary);
-  --sidebar-accent: oklch(0.22 0.027 210);
+  --sidebar-accent: oklch(0.22 0.027 258);
   --sidebar-accent-foreground: var(--primary);
   --ring: var(--primary);
   --chart-1: var(--primary);
