@@ -23,7 +23,7 @@ import {
   getDashboardSnapshot,
   issuePredictionsForNextPeriod,
   recordDrawAndResolve,
-} from "@/server/wingo.functions";
+} from "@/functions/wingo.functions";
 
 const dashboardQueryOptions = queryOptions({
   queryKey: ["wingo-dashboard"],
@@ -246,7 +246,7 @@ function CommandCenterPage() {
       </section>
 
       <section className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle>Live Model Signal Matrix</CardTitle>
@@ -311,7 +311,7 @@ function CommandCenterPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Record Draw & Resolve</CardTitle>
             <CardDescription>
@@ -370,7 +370,7 @@ function CommandCenterPage() {
         </Card>
       </section>
 
-      <Card>
+      <Card className="min-w-0">
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle>Recent Predictions Ledger</CardTitle>

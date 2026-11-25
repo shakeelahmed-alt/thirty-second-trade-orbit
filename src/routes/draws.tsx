@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DigitBall, formatPct, SizeSignalPill } from "@/components/signal-badges";
-import { getDrawsAndResearch } from "@/server/wingo.functions";
+import { getDrawsAndResearch } from "@/functions/wingo.functions";
 
 const initialDrawsQuery = queryOptions({
   queryKey: ["wingo-draws-research", "", "all"],
@@ -48,10 +48,12 @@ export const Route = createFileRoute("/draws")({
 });
 
 function DrawsAndResearchPage() {
+  const { data: initialData } = useSuspenseQuery(initialDrawsQuery);
   const [search, setSearch] = useState("");
   const [sizeFilter, setSizeFilter] = useState("all");
+  const isFiltered = search.trim().length > 0 || sizeFilter !== "all";
 
-  const { data } = useQuery({
+  const filteredQuery = useQuery({
     queryKey: ["wingo-draws-research", search, sizeFilter],
     queryFn: () => {
       const params: { search?: string; size?: string; limit: number } = { limit: 120 };
@@ -59,9 +61,11 @@ function DrawsAndResearchPage() {
       if (sizeFilter !== "all") params.size = sizeFilter;
       return getDrawsAndResearch({ data: params });
     },
+    enabled: isFiltered,
     staleTime: 10_000,
   });
 
+  const data = isFiltered ? (filteredQuery.data ?? initialData) : initialData;
   const reports = data?.reports ?? [];
   const draws = data?.draws ?? [];
 

@@ -34,7 +34,7 @@ import {
   executeSignalForAccount,
   getDashboardSnapshot,
   upsertBettingAccount,
-} from "@/server/wingo.functions";
+} from "@/functions/wingo.functions";
 
 export const Route = createFileRoute("/execution")({
   head: () => ({
@@ -195,7 +195,7 @@ function ExecutionPage() {
       </section>
 
       <section className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle>Bound Execution Accounts</CardTitle>
             <CardDescription>
@@ -276,7 +276,7 @@ function ExecutionPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Create Account Binding</CardTitle>
             <CardDescription>Bind any model to a private operator execution slot</CardDescription>

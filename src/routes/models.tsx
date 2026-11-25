@@ -28,7 +28,7 @@ import {
 import { formatPct, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
 import type { BayesianOrderDetail, ChampionMemberVote } from "@/lib/models/types";
-import { getDashboardSnapshot, runWalkForwardBacktest } from "@/server/wingo.functions";
+import { getDashboardSnapshot, runWalkForwardBacktest } from "@/functions/wingo.functions";
 
 const dashboardQueryOptions = queryOptions({
   queryKey: ["wingo-dashboard"],
@@ -151,12 +151,12 @@ function ModelsLabPage() {
               ? m.cumulative_bets / (m.cumulative_bets + m.cumulative_abstains)
               : null;
           return (
-            <Card key={m.model_id}>
+            <Card key={m.model_id} className="min-w-0">
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <CardTitle className="text-base">{m.display_name}</CardTitle>
-                    <CardDescription className="tabular-nums-mono text-xs">{m.model_id}</CardDescription>
+                    <CardDescription className="tabular-nums-mono break-all text-xs">{m.model_id}</CardDescription>
                   </div>
                   <Badge variant="outline" className="text-[10px]">
                     {m.online_update ? "Online" : "Static"}
@@ -201,7 +201,7 @@ function ModelsLabPage() {
       </section>
 
       <section className="grid gap-6 lg:grid-cols-2">
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Bayesian Order Mixture (Orders 1–10)</CardTitle>
             <CardDescription>
@@ -255,8 +255,8 @@ function ModelsLabPage() {
           </CardContent>
         </Card>
 
-        <div className="space-y-6">
-          <Card>
+        <div className="min-w-0 space-y-6">
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Accuracy Champion 5-Member Votes</CardTitle>
               <CardDescription>
@@ -289,7 +289,7 @@ function ModelsLabPage() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Rolling Context LUT (agree_d2_s3_c2)</CardTitle>
               <CardDescription>Requires digit2, size3, and color2 lookups to agree</CardDescription>

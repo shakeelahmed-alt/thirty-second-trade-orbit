@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/table";
 import { formatPct } from "@/components/signal-badges";
 import { evaluateStopGate } from "@/lib/models/markov";
-import { getHourlyRunsData } from "@/server/wingo.functions";
+import { getHourlyRunsData } from "@/functions/wingo.functions";
 
 const hourlyRunsQueryOptions = queryOptions({
   queryKey: ["wingo-hourly-runs"],
@@ -152,7 +152,7 @@ function HourlyRunsPage() {
       </Tabs>
 
       <section className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle>{TRACK_LABELS[track] ?? track} — Cumulative Trajectory</CardTitle>
             <CardDescription>Running cumulative hit rate (%) and coverage (%) across sequential hours</CardDescription>
@@ -173,6 +173,7 @@ function HourlyRunsPage() {
                   stroke="var(--color-chart-1)"
                   strokeWidth={2}
                   dot={false}
+                  isAnimationActive={false}
                 />
                 <Line
                   type="monotone"
@@ -181,13 +182,14 @@ function HourlyRunsPage() {
                   stroke="var(--color-chart-2)"
                   strokeWidth={1.75}
                   dot={false}
+                  isAnimationActive={false}
                 />
               </LineChart>
             </ResponsiveContainer>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Supervisor Stop-Gate Check</CardTitle>
             <CardDescription>
