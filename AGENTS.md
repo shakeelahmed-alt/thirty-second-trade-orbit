@@ -37,3 +37,7 @@ use the editor.
 - Keep `draws` append-only, restrict `model_configs` rolling-state updates to operator-verified server handlers, and reject missing or malformed trained states with `ModelValidationError` rather than falling back across model families.
 - Keep public AR-Lottery outcome parsing, per-period UTC timestamp derivation, and conflict checks pure under `src/lib/live-ingestion.ts`, and keep `/api/public/tick` in research-only outcome-collection mode with live prediction scheduling and real-money execution disabled.
 - Derive dashboard health from database reads and persisted scheduled ingestion heartbeats, never from assumed scheduler configuration, so missing deliveries remain visible.
+
+- Keep dashboard research aggregation pure under `src/lib/research/` and use authenticated read-only evidence functions under `src/functions/`; never mutate original model states to produce dashboard metrics.
+- Exclude unverifiable, late, future-data and repeated prediction evidence from research aggregates; bound streaks by model, track, missing periods and abstentions so displayed statistics cannot imply continuous coverage.
+- Label Cloud usage snapshots with their measurement window and keep runtime credits separate from estimates and cash billing; do not expose privileged metering access to browser users.

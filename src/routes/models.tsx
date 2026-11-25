@@ -2,7 +2,16 @@ import { useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { toast } from "sonner";
 import { FlaskConical } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +37,9 @@ import {
 import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { formatPct, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
+import { useResearchEvidence } from "@/components/research/use-research";
+import { ModelSummaries, ResearchHeading } from "@/components/research/model-summaries";
+import { EvaluationTable } from "@/components/research/evaluation-table";
 import type { BayesianOrderDetail, ChampionMemberVote } from "@/lib/models/types";
 import { getDashboardSnapshot, runWalkForwardBacktest } from "@/functions/wingo.functions";
 
@@ -41,7 +53,10 @@ export const Route = createFileRoute("/models")({
           "Inspect Bayesian Order Mixture, Accuracy Champion 5-member votes, Rolling LUT tables, and run walk-forward evaluations.",
       },
       { property: "og:title", content: "Models & Backtest Lab — WinGo Quant Desk" },
-      { property: "og:description", content: "Inspect WinGo 30s model internals and run walk-forward backtests." },
+      {
+        property: "og:description",
+        content: "Inspect WinGo 30s model internals and run walk-forward backtests.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -58,10 +73,13 @@ function ModelsLabPage() {
     staleTime: 10_000,
   });
   const data = dashQuery.data;
+  const research = useResearchEvidence();
   const queryClient = useQueryClient();
   const backtestFn = useServerFn(runWalkForwardBacktest);
 
-  const [btModel, setBtModel] = useState<"wingo_30s_size_v1" | "wingo_30s_size_v2">("wingo_30s_size_v2");
+  const [btModel, setBtModel] = useState<"wingo_30s_size_v1" | "wingo_30s_size_v2">(
+    "wingo_30s_size_v2",
+  );
   const [oosSteps, setOosSteps] = useState("500");
   const [minEdge, setMinEdge] = useState("0.02");
   const [lastResult, setLastResult] = useState<{
@@ -112,10 +130,23 @@ function ModelsLabPage() {
   }
 
   if (authLoading || !user || (dashQuery.isLoading && !data)) {
-    return <OperatorAccessGate loading={authLoading || dashQuery.isLoading} user={user} pageTitle="Models & Walk-Forward Lab" />;
+    return (
+      <OperatorAccessGate
+        loading={authLoading || dashQuery.isLoading}
+        user={user}
+        pageTitle="Models & Walk-Forward Lab"
+      />
+    );
   }
   if (!data || !data.authorized) {
-    return <OperatorAccessGate loading={false} user={user} authorized={false} pageTitle="Models & Walk-Forward Lab" />;
+    return (
+      <OperatorAccessGate
+        loading={false}
+        user={user}
+        authorized={false}
+        pageTitle="Models & Walk-Forward Lab"
+      />
+    );
   }
 
   const bayesianSig = data.signals.find((s) => s.family === "bayesian_mixture");
@@ -136,9 +167,21 @@ function ModelsLabPage() {
 
   const lutSig = data.signals.find((s) => s.family === "lut_rolling");
   const lutDetails = (lutSig?.details ?? null) as {
-    digit2?: { key: string; pick: "big" | "small" | null; conf: number; big: number; small: number };
+    digit2?: {
+      key: string;
+      pick: "big" | "small" | null;
+      conf: number;
+      big: number;
+      small: number;
+    };
     size3?: { key: string; pick: "big" | "small" | null; conf: number; big: number; small: number };
-    color2?: { key: string; pick: "big" | "small" | null; conf: number; big: number; small: number };
+    color2?: {
+      key: string;
+      pick: "big" | "small" | null;
+      conf: number;
+      big: number;
+      small: number;
+    };
   } | null;
 
   return (
@@ -146,68 +189,34 @@ function ModelsLabPage() {
       <section className="border-b border-border pb-4">
         <h1 className="text-2xl font-bold tracking-tight">Models & Walk-Forward Lab</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          All 6 migrated predictors with live state inspection for period{" "}
+          Six preserved research models · Hypothetical state preview for period{" "}
           <span className="tabular-nums-mono">{data.nextPeriod}</span>
         </p>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {data.models.map((m) => {
-          const sig = data.signals.find((s) => s.model_id === m.model_id);
-          const acc = m.cumulative_bets > 0 ? m.cumulative_hits / m.cumulative_bets : null;
-          const cov =
-            m.cumulative_bets + m.cumulative_abstains > 0
-              ? m.cumulative_bets / (m.cumulative_bets + m.cumulative_abstains)
-              : null;
-          return (
-            <Card key={m.model_id} className="min-w-0">
-              <CardHeader className="pb-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <CardTitle className="text-base">{m.display_name}</CardTitle>
-                    <CardDescription className="tabular-nums-mono break-all text-xs">{m.model_id}</CardDescription>
-                  </div>
-                  <Badge variant="outline" className="text-[10px]">
-                    {m.online_update ? "Online" : "Static"}
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Next signal</span>
-                  {sig ? (
-                    <SizeSignalPill
-                      size={sig.predicted_size}
-                      abstained={sig.abstained}
-                      candidate={sig.candidate_size}
-                    />
-                  ) : (
-                    "—"
-                  )}
-                </div>
-                <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/60 p-2 tabular-nums-mono">
-                  <div>
-                    <div className="text-[10px] text-muted-foreground">Accuracy</div>
-                    <div className="font-semibold">{formatPct(acc)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-muted-foreground">Coverage</div>
-                    <div className="font-semibold">{formatPct(cov, 1)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-muted-foreground">Updates</div>
-                    <div className="font-semibold">{m.n_rolling_updates.toLocaleString()}</div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between text-muted-foreground tabular-nums-mono">
-                  <span>Watermark</span>
-                  <span>{m.watermark_period ?? "—"}</span>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </section>
+      {research.data && (
+        <section>
+          <ResearchHeading
+            title="Original model research snapshots"
+            subtitle="Cumulative historical performance · No scheduled prediction generation"
+          />
+          <ModelSummaries models={research.data.models} />
+        </section>
+      )}
+      {research.data && (
+        <section>
+          <ResearchHeading
+            title="Offline evaluation evidence"
+            subtitle="Holdout metrics differ from cumulative paper snapshots · Evaluation dates shown when recorded"
+          />
+          <EvaluationTable reports={research.data.reports} />
+          <p className="mt-3 text-xs text-muted-foreground">
+            Markov v2 has no preserved independent holdout report. Missing dates remain unavailable;
+            import timestamps are not evaluation dates. Historical results do not guarantee future
+            accuracy.
+          </p>
+        </section>
+      )}
 
       <section className="grid gap-6 lg:grid-cols-2">
         <Card className="min-w-0">
@@ -220,13 +229,21 @@ function ModelsLabPage() {
           <CardContent className="space-y-4">
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={bayesianChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <BarChart
+                  data={bayesianChartData}
+                  margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
                   <XAxis dataKey="order" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} unit="%" />
                   <Tooltip />
                   <ReferenceLine y={0} stroke="var(--color-muted-foreground)" />
-                  <Bar dataKey="edgePct" name="Edge (%)" fill="var(--color-chart-1)" radius={[3, 3, 0, 0]} />
+                  <Bar
+                    dataKey="edgePct"
+                    name="Edge (%)"
+                    fill="var(--color-chart-1)"
+                    radius={[3, 3, 0, 0]}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -248,7 +265,9 @@ function ModelsLabPage() {
                       <TableCell className="text-right tabular-nums-mono text-xs">
                         {d.counts[0]} / {d.counts[1]}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums-mono text-xs">{d.support}</TableCell>
+                      <TableCell className="text-right tabular-nums-mono text-xs">
+                        {d.support}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums-mono text-xs">
                         {(d.weight * 100).toFixed(1)}%
                       </TableCell>
@@ -319,7 +338,9 @@ function ModelsLabPage() {
                     return (
                       <TableRow key={k}>
                         <TableCell className="tabular-nums-mono text-xs">{k}</TableCell>
-                        <TableCell className="tabular-nums-mono text-xs">{row?.key ?? "—"}</TableCell>
+                        <TableCell className="tabular-nums-mono text-xs">
+                          {row?.key ?? "—"}
+                        </TableCell>
                         <TableCell>
                           <SizeSignalPill size={row?.pick ?? null} abstained={!row?.pick} />
                         </TableCell>
@@ -340,7 +361,8 @@ function ModelsLabPage() {
         <CardHeader>
           <CardTitle>Walk-Forward Backtest Runner</CardTitle>
           <CardDescription>
-            Evaluate Markov v1 or Calibrated v2 on stored WinGo 30s draws and persist the report in Lovable Cloud.
+            Evaluate Markov v1 or Calibrated v2 on stored WinGo 30s draws and persist the report in
+            Lovable Cloud.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -403,7 +425,9 @@ function ModelsLabPage() {
               <div className="grid gap-3 sm:grid-cols-6 tabular-nums-mono text-xs">
                 <div>
                   <div className="text-muted-foreground">Selective Acc</div>
-                  <div className="text-base font-semibold">{formatPct(lastResult.summary.accuracy)}</div>
+                  <div className="text-base font-semibold">
+                    {formatPct(lastResult.summary.accuracy)}
+                  </div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">95% Wilson CI</div>
@@ -421,19 +445,26 @@ function ModelsLabPage() {
                 </div>
                 <div>
                   <div className="text-muted-foreground">Coverage</div>
-                  <div className="text-base font-semibold">{formatPct(lastResult.summary.coverage, 1)}</div>
+                  <div className="text-base font-semibold">
+                    {formatPct(lastResult.summary.coverage, 1)}
+                  </div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">Brier Score</div>
-                  <div className="text-base font-semibold">{lastResult.summary.brier.toFixed(4)}</div>
+                  <div className="text-base font-semibold">
+                    {lastResult.summary.brier.toFixed(4)}
+                  </div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">Exact p-value</div>
-                  <div className="text-base font-semibold">{lastResult.summary.p_value_vs_coin.toFixed(4)}</div>
+                  <div className="text-base font-semibold">
+                    {lastResult.summary.p_value_vs_coin.toFixed(4)}
+                  </div>
                 </div>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Research caution: historical p-values alone do not establish reliable out-of-sample future edge.
+                Research caution: historical p-values alone do not establish reliable out-of-sample
+                future edge.
               </p>
             </div>
           )}

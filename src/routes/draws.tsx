@@ -23,6 +23,7 @@ import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { LiveDataStatusPanel } from "@/components/live-data-status-panel";
 import { DigitBall, formatPct, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
+import { formatPkt } from "@/lib/research/metrics";
 import { getDrawsAndResearch } from "@/functions/wingo.functions";
 
 export const Route = createFileRoute("/draws")({
@@ -35,7 +36,10 @@ export const Route = createFileRoute("/draws")({
           "Browse the canonical WinGo 30s draws store and inspect offline research protocol and 600k-split evaluation reports.",
       },
       { property: "og:title", content: "Draws & Research Protocol — WinGo Quant Desk" },
-      { property: "og:description", content: "Canonical WinGo 30s draws ledger and research evaluation benchmarks." },
+      {
+        property: "og:description",
+        content: "Canonical WinGo 30s draws ledger and research evaluation benchmarks.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -61,10 +65,23 @@ function DrawsAndResearchPage() {
   });
 
   if (authLoading || !user || (drawsQuery.isLoading && !drawsQuery.data)) {
-    return <OperatorAccessGate loading={authLoading || drawsQuery.isLoading} user={user} pageTitle="Draws & Research Protocol" />;
+    return (
+      <OperatorAccessGate
+        loading={authLoading || drawsQuery.isLoading}
+        user={user}
+        pageTitle="Draws & Research Protocol"
+      />
+    );
   }
   if (!drawsQuery.data || !drawsQuery.data.authorized) {
-    return <OperatorAccessGate loading={false} user={user} authorized={false} pageTitle="Draws & Research Protocol" />;
+    return (
+      <OperatorAccessGate
+        loading={false}
+        user={user}
+        authorized={false}
+        pageTitle="Draws & Research Protocol"
+      />
+    );
   }
 
   const data = drawsQuery.data;
@@ -76,8 +93,9 @@ function DrawsAndResearchPage() {
       <section className="border-b border-border pb-4">
         <h1 className="text-2xl font-bold tracking-tight">Draws Ledger & Research Protocol</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {(data?.totalDraws ?? 0).toLocaleString()} canonical WinGo 30s draws in Lovable Cloud (latest 2,000 migrated
-          from 652k-draw archive; full history preserved inside trained online states).
+          {(data?.totalDraws ?? 0).toLocaleString()} canonical WinGo 30s draws in Lovable Cloud
+          (latest 2,000 migrated from the preserved source archive; full raw archives remain in the
+          source ZIP).
         </p>
       </section>
 
@@ -87,7 +105,8 @@ function DrawsAndResearchPage() {
         <CardHeader>
           <CardTitle>Research Protocol & Evaluation Benchmarks</CardTitle>
           <CardDescription>
-            Migrated offline edge-hunt benchmarks (600k chronological splits) and saved walk-forward runs
+            Migrated offline edge-hunt benchmarks (600k chronological splits) and saved walk-forward
+            runs
           </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -178,7 +197,7 @@ function DrawsAndResearchPage() {
                 <TableHead>Size</TableHead>
                 <TableHead>Color</TableHead>
                 <TableHead>Source</TableHead>
-                <TableHead className="text-right">Drawn At</TableHead>
+                <TableHead className="text-right">Drawn At · PKT</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -194,7 +213,7 @@ function DrawsAndResearchPage() {
                   <TableCell className="text-xs text-muted-foreground">{d.color}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{d.source}</TableCell>
                   <TableCell className="text-right tabular-nums-mono text-xs text-muted-foreground">
-                    {d.drawn_at ? d.drawn_at.replace("T", " ").slice(0, 19) : "—"}
+                    {formatPkt(d.drawn_at)}
                   </TableCell>
                 </TableRow>
               ))}

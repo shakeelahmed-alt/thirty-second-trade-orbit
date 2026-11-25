@@ -36,7 +36,7 @@ const TRACK_LABELS: Record<string, string> = {
   paper_accuracy: "Paper Accuracy",
   paper_rolling: "Paper Rolling LUT",
   paper_frozen: "Paper Frozen LUT",
-  hourly_live: "Hourly Live v2",
+  hourly_live: "Historical v2 (legacy live track)",
 };
 
 export const Route = createFileRoute("/runs")({
@@ -49,7 +49,10 @@ export const Route = createFileRoute("/runs")({
           "Track 589 migrated hourly paper and live WinGo 30s sessions, cumulative accuracy curves, and supervisor kill/early-win gates.",
       },
       { property: "og:title", content: "Hourly Paper Runs — WinGo Quant Desk" },
-      { property: "og:description", content: "Hourly WinGo 30s paper-trading scoreboard and supervisor gate monitor." },
+      {
+        property: "og:description",
+        content: "Hourly WinGo 30s paper-trading scoreboard and supervisor gate monitor.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -71,7 +74,10 @@ function HourlyRunsPage() {
   const [simHits, setSimHits] = useState("8");
 
   const trackSummaries = useMemo(() => {
-    const byTrack = new Map<string, { hours: number; hits: number; bets: number; abstains: number }>();
+    const byTrack = new Map<
+      string,
+      { hours: number; hits: number; bets: number; abstains: number }
+    >();
     for (const r of runs) {
       const cur = byTrack.get(r.track) ?? { hours: 0, hits: 0, bets: 0, abstains: 0 };
       cur.hours += 1;
@@ -89,10 +95,7 @@ function HourlyRunsPage() {
     }));
   }, [runs]);
 
-  const filteredRuns = useMemo(
-    () => runs.filter((r) => r.track === track),
-    [runs, track],
-  );
+  const filteredRuns = useMemo(() => runs.filter((r) => r.track === track), [runs, track]);
 
   const curveData = useMemo(() => {
     let cumHits = 0;
@@ -114,13 +117,29 @@ function HourlyRunsPage() {
     });
   }, [filteredRuns]);
 
-  const gateResult = evaluateStopGate(Math.max(0, Number(simBets) || 0), Math.max(0, Number(simHits) || 0));
+  const gateResult = evaluateStopGate(
+    Math.max(0, Number(simBets) || 0),
+    Math.max(0, Number(simHits) || 0),
+  );
 
   if (authLoading || !user || (runsQuery.isLoading && !runsQuery.data)) {
-    return <OperatorAccessGate loading={authLoading || runsQuery.isLoading} user={user} pageTitle="Hourly Paper Runs" />;
+    return (
+      <OperatorAccessGate
+        loading={authLoading || runsQuery.isLoading}
+        user={user}
+        pageTitle="Hourly Paper Runs"
+      />
+    );
   }
   if (!runsQuery.data || !runsQuery.data.authorized) {
-    return <OperatorAccessGate loading={false} user={user} authorized={false} pageTitle="Hourly Paper Runs" />;
+    return (
+      <OperatorAccessGate
+        loading={false}
+        user={user}
+        authorized={false}
+        pageTitle="Hourly Paper Runs"
+      />
+    );
   }
 
   return (
@@ -128,7 +147,8 @@ function HourlyRunsPage() {
       <section className="border-b border-border pb-4">
         <h1 className="text-2xl font-bold tracking-tight">Hourly Paper Runs & Scoreboard</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {runs.length} historical sessions migrated from launchd supervisor telemetry across 5 model tracks
+          {runs.length} historical sessions migrated from launchd supervisor telemetry across 5
+          model tracks
         </p>
       </section>
 
@@ -164,7 +184,9 @@ function HourlyRunsPage() {
         <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle>{TRACK_LABELS[track] ?? track} — Cumulative Trajectory</CardTitle>
-            <CardDescription>Running cumulative hit rate (%) and coverage (%) across sequential hours</CardDescription>
+            <CardDescription>
+              Running cumulative hit rate (%) and coverage (%) across sequential hours
+            </CardDescription>
           </CardHeader>
           <CardContent className="h-72">
             <ResponsiveContainer width="100%" height="100%">
@@ -174,7 +196,11 @@ function HourlyRunsPage() {
                 <YAxis domain={[20, 70]} tick={{ fontSize: 11 }} unit="%" />
                 <Tooltip />
                 <Legend />
-                <ReferenceLine y={50} stroke="var(--color-muted-foreground)" strokeDasharray="4 4" />
+                <ReferenceLine
+                  y={50}
+                  stroke="var(--color-muted-foreground)"
+                  strokeDasharray="4 4"
+                />
                 <Line
                   type="monotone"
                   dataKey="cumAccPct"
@@ -202,8 +228,8 @@ function HourlyRunsPage() {
           <CardHeader>
             <CardTitle>Supervisor Stop-Gate Check</CardTitle>
             <CardDescription>
-              Exact rules from hourly_supervisor.py: early-kill @5 (≤20%) / @10 (&lt;40%), kill &lt;48%@15, early-win
-              100%@5 / 80%@10 / 70/65/60%
+              Exact rules from hourly_supervisor.py: early-kill @5 (≤20%) / @10 (&lt;40%), kill
+              &lt;48%@15, early-win 100%@5 / 80%@10 / 70/65/60%
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -244,7 +270,7 @@ function HourlyRunsPage() {
                 )}
               </div>
               <p className="tabular-nums-mono text-muted-foreground">
-                {gateResult.reason ?? "Within active run envelope; keep issuing predictions."}
+                {gateResult.reason ?? "Within active run envelope; historical gate would continue."}
               </p>
             </div>
           </CardContent>
@@ -254,7 +280,10 @@ function HourlyRunsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Session Log ({filteredRuns.length} Hours)</CardTitle>
-          <CardDescription>Most recent sessions first</CardDescription>
+          <CardDescription>
+            Most recent sessions first · Original local timestamps have no recorded timezone and are
+            not relabeled as PKT
+          </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <Table>
@@ -269,24 +298,31 @@ function HourlyRunsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {[...filteredRuns].reverse().slice(0, 80).map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="tabular-nums-mono text-xs">{r.hour_local}</TableCell>
-                  <TableCell className="text-right tabular-nums-mono text-xs">
-                    {r.hits} / {r.bets}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums-mono text-xs">{r.abstains}</TableCell>
-                  <TableCell className="text-right tabular-nums-mono text-xs font-medium">
-                    {formatPct(r.accuracy)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums-mono text-xs">
-                    {formatPct(r.coverage, 1)}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {r.stop_kind ? `${r.stop_kind}: ${r.stop_reason ?? ""}` : "Completed"}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {[...filteredRuns]
+                .reverse()
+                .slice(0, 80)
+                .map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="tabular-nums-mono text-xs">
+                      {r.hour_local} (source local)
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums-mono text-xs">
+                      {r.hits} / {r.bets}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums-mono text-xs">
+                      {r.abstains}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums-mono text-xs font-medium">
+                      {formatPct(r.accuracy)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums-mono text-xs">
+                      {formatPct(r.coverage, 1)}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {r.stop_kind ? `${r.stop_kind}: ${r.stop_reason ?? ""}` : "Completed"}
+                    </TableCell>
+                  </TableRow>
+                ))}
             </TableBody>
           </Table>
         </CardContent>

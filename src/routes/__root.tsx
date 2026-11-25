@@ -15,7 +15,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
-import { Activity, BarChart3, Cpu, Database, LogOut, ShieldCheck, UserCheck } from "lucide-react";
+import { AppShell } from "@/components/research/app-shell";
 
 function NotFoundComponent() {
   return (
@@ -82,7 +82,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "WinGo Quant Desk — 30s Forecasting & Execution Workbench" },
+      { title: "WinGo Quant Desk — 30s Research Workspace" },
       {
         name: "description",
         content:
@@ -119,7 +119,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className="dark">
       <head>
         <HeadContent />
       </head>
@@ -137,75 +137,11 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <div className="min-h-screen bg-background text-foreground flex flex-col">
-          <TopNav />
-          <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
-            <Outlet />
-          </main>
-        </div>
+        <AppShell>
+          <Outlet />
+        </AppShell>
         <Toaster richColors position="bottom-right" />
       </AuthProvider>
     </QueryClientProvider>
-  );
-}
-
-const NAV_ITEMS = [
-  { to: "/", label: "Command", icon: Activity },
-  { to: "/models", label: "Models & Lab", icon: Cpu },
-  { to: "/runs", label: "Hourly Runs", icon: BarChart3 },
-  { to: "/execution", label: "Execution", icon: ShieldCheck },
-  { to: "/draws", label: "Draws & Research", icon: Database },
-] as const;
-
-function TopNav() {
-  const { user, signOut } = useAuth();
-
-  return (
-    <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 min-w-0">
-          <Link to="/" className="flex items-center gap-2 whitespace-nowrap font-semibold tracking-tight">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground tabular-nums-mono">
-              W30
-            </span>
-            <span className="text-sm sm:text-base">WinGo Quant Desk</span>
-          </Link>
-          <nav className="flex flex-wrap items-center gap-1" aria-label="Primary navigation">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-              <Link
-                key={to}
-                to={to}
-                activeOptions={{ exact: to === "/" }}
-                activeProps={{ className: "bg-accent text-accent-foreground font-medium" }}
-                inactiveProps={{ className: "text-muted-foreground hover:text-foreground hover:bg-muted" }}
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs sm:text-sm transition-colors"
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
-              </Link>
-            ))}
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {user ? (
-            <>
-              <span className="hidden items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground sm:inline-flex">
-                <UserCheck className="h-3.5 w-3.5 text-signal-big" />
-                <span className="max-w-[160px] truncate">{user.email}</span>
-              </span>
-              <Button variant="outline" size="sm" onClick={() => void signOut()}>
-                <LogOut className="mr-1.5 h-3.5 w-3.5" />
-                Sign out
-              </Button>
-            </>
-          ) : (
-            <Button asChild size="sm">
-              <Link to="/auth">Operator Sign In</Link>
-            </Button>
-          )}
-        </div>
-      </div>
-    </header>
   );
 }

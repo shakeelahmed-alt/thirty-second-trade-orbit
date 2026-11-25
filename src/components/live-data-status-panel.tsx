@@ -1,177 +1,170 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Radio, Database, Clock3, ShieldCheck, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DigitBall, SizeSignalPill } from "@/components/signal-badges";
 import { getLiveDataStatus, syncPublicOutcomesNow } from "@/functions/wingo.functions";
-
-function formatUtc(iso: string | null): string {
-  if (!iso) return "Never";
-  return `${iso.replace("T", " ").slice(0, 19)} UTC`;
-}
-
+import { formatPkt } from "@/lib/research/metrics";
 export function LiveDataStatusPanel() {
   const queryClient = useQueryClient();
   const syncFn = useServerFn(syncPublicOutcomesNow);
-
-  const statusQuery = useQuery({
+  const read = useServerFn(getLiveDataStatus);
+  const query = useQuery({
     queryKey: ["wingo-live-data-status"],
-    queryFn: () => getLiveDataStatus(),
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    queryFn: () => read(),
+    staleTime: 15000,
+    refetchInterval: 30000,
   });
-
-  const syncMutation = useMutation({
+  const sync = useMutation({
     mutationFn: () => syncFn(),
-    onSuccess: (res) => {
-      if (res.ok) {
+    onSuccess: (r) => {
+      if (r.ok)
         toast.success(
-          `Synced ${res.insertedCount} new draw(s) (${res.duplicateCount} duplicates skipped, ${res.latencyMs} ms).`,
+          `${r.insertedCount} new outcomes collected · ${r.duplicateCount} duplicates skipped`,
         );
-      } else {
-        toast.error(res.error ?? "Public outcome sync reported an issue.");
-      }
-      void queryClient.invalidateQueries({ queryKey: ["wingo-live-data-status"] });
-      void queryClient.invalidateQueries({ queryKey: ["wingo-dashboard"] });
-      void queryClient.invalidateQueries({ queryKey: ["wingo-draws-research"] });
+      else toast.error(r.error ?? "Collection reported an issue");
+      for (const key of ["wingo-live-data-status", "wingo-dashboard", "wingo-draws-research"])
+        void queryClient.invalidateQueries({ queryKey: [key] });
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Failed to sync outcomes."),
+    onError: () => toast.error("Outcome collection failed. Please try again."),
   });
-
-  const data = statusQuery.data;
-  if (statusQuery.isError) {
-    return <div role="alert" className="rounded-md border border-destructive p-4 text-sm text-destructive">System health unavailable · Database or authorization check failed. Last successful collection cannot be confirmed.</div>;
-  }
-  if (statusQuery.isLoading || !data || !data.authorized) {
+  if (query.isError)
     return (
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Live Data Status</CardTitle>
-          <CardDescription>Checking public AR-Lottery outcome feed connectivity…</CardDescription>
-        </CardHeader>
-      </Card>
+      <div role="alert" className="border-l-2 border-destructive p-4 text-sm text-destructive">
+        System health unavailable. Current collection cannot be confirmed.
+      </div>
     );
-  }
-
-  const statusVariant =
-    data.connectionStatus === "connected"
-      ? "default"
-      : data.connectionStatus === "degraded"
-        ? "secondary"
-        : "destructive";
-
-  const statusLabel =
-    data.connectionStatus === "connected"
-      ? "Connected"
-      : data.connectionStatus === "degraded"
-        ? "Degraded"
-        : "Offline";
-
+  const d = query.data;
+  if (!d?.authorized)
+    return (
+      <section className="border-y border-border py-6 text-sm text-muted-foreground">
+        Checking live outcome status…
+      </section>
+    );
+  const health = [
+    { label: "Database", value: d.databaseStatus, icon: Database, ok: true },
+    {
+      label: "Data freshness",
+      value: `${d.dataFreshness} · ${d.dataAgeMs === null ? "unknown" : Math.floor(d.dataAgeMs / 1000) + "s"}`,
+      icon: Clock3,
+      ok: d.dataFreshness === "fresh",
+    },
+    {
+      label: "Scheduler · 1 minute",
+      value: d.schedulerHeartbeat,
+      icon: ShieldCheck,
+      ok: d.schedulerHeartbeat === "receiving",
+    },
+    {
+      label: "Failures · last hour",
+      value: String(d.recentFailureCount),
+      icon: AlertCircle,
+      ok: d.recentFailureCount === 0,
+    },
+  ];
   return (
-    <Card className="min-w-0">
-      <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle className="text-base">Live Data Status</CardTitle>
-            <Badge variant={statusVariant}>{statusLabel}</Badge>
-            <Badge variant="outline">Research-Only Feed</Badge>
-          </div>
-          <CardDescription className="break-all text-xs tabular-nums-mono">
-            {data.endpointUsed}
-            {data.error ? ` · ${data.error}` : ""}
-          </CardDescription>
+    <section className="min-w-0 border-y border-border py-5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Radio className="h-4 w-4 text-primary" />
+          <h2 className="text-base font-semibold">Live Outcome Monitor</h2>
+          <Badge
+            variant="outline"
+            className={
+              d.connectionStatus === "connected"
+                ? "border-signal-big/30 text-signal-big"
+                : "text-destructive"
+            }
+          >
+            {d.connectionStatus}
+          </Badge>
         </div>
-
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={syncMutation.isPending}
-          onClick={() => syncMutation.mutate()}
-        >
-          <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncMutation.isPending ? "animate-spin" : ""}`} />
-          {syncMutation.isPending ? "Syncing…" : "Sync Public Outcomes"}
+        <Button size="sm" variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}>
+          <RefreshCw className={`mr-2 h-3.5 w-3.5 ${sync.isPending ? "animate-spin" : ""}`} />
+          {sync.isPending ? "Syncing…" : "Sync outcomes"}
         </Button>
-      </CardHeader>
-
-      <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="System health">
-          <div className="text-xs"><span className="text-muted-foreground">Database</span><p className="mt-1 font-semibold">Connected</p></div>
-          <div className="text-xs"><span className="text-muted-foreground">Data freshness</span><p className="mt-1 font-semibold">{data.dataFreshness === "fresh" ? "Fresh" : data.dataFreshness === "stale" ? "Stale" : "Unknown"} · {data.dataAgeMs === null ? "—" : `${Math.floor(data.dataAgeMs / 1000)}s old`}</p></div>
-          <div className="text-xs"><span className="text-muted-foreground">Scheduler heartbeat · 1 minute</span><p className="mt-1 font-semibold">{data.schedulerHeartbeat === "receiving" ? "Receiving" : data.schedulerHeartbeat === "overdue" ? "Overdue" : "Unverified"}</p><p className="mt-1 break-words text-muted-foreground">{formatUtc(data.lastScheduledSyncAt)}</p></div>
-          <div className="text-xs"><span className="text-muted-foreground">Sync failures · last hour</span><p className={`mt-1 font-semibold ${data.recentFailureCount > 0 ? "text-destructive" : "text-foreground"}`}>{data.recentFailureCount}</p></div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-md border border-border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Latest Completed Period</p>
-            <p className="mt-1 tabular-nums-mono text-sm font-semibold">
-              {data.latestCompletedPeriod ?? "—"}
-            </p>
-            <p className="mt-0.5 tabular-nums-mono text-[11px] text-muted-foreground">
-              {formatUtc(data.latestDrawnAt)}
-            </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">{data.latestSource === "public_outcome_feed" ? "Actual public outcome" : "Historical / manually recorded"}</p>
-          </div>
-
-          <div className="rounded-md border border-border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Latest Winning Outcome</p>
-            <div className="mt-1.5 flex items-center gap-2">
-              {data.latestWinningNumber !== null && data.latestColor ? (
-                <DigitBall digit={data.latestWinningNumber} color={data.latestColor} />
-              ) : (
-                <span className="text-sm font-semibold">—</span>
-              )}
-              <SizeSignalPill size={data.latestSize} />
-              {data.latestColor && (
-                <span className="text-xs text-muted-foreground">{data.latestColor}</span>
-              )}
+      </div>
+      <div
+        aria-label="System health"
+        className="mb-5 grid gap-4 border-b border-border pb-5 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {health.map((h) => (
+          <div key={h.label} className="flex items-start gap-3">
+            <h.icon
+              className={`mt-0.5 h-4 w-4 ${h.ok ? "text-signal-big" : "text-signal-small"}`}
+            />
+            <div>
+              <p className="text-[11px] text-muted-foreground">{h.label}</p>
+              <p className="mt-1 text-xs font-medium capitalize">{h.value}</p>
             </div>
           </div>
-
-          <div className="rounded-md border border-border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Last Successful Sync & Latency</p>
-            <p className="mt-1 tabular-nums-mono text-xs font-semibold">
-              {formatUtc(data.lastSuccessfulSyncAt)}
+        ))}
+      </div>
+      <div className="grid gap-5 xl:grid-cols-2">
+        <div className="flex items-start gap-4">
+          {d.latestWinningNumber !== null && d.latestColor && (
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-md bg-card">
+              <span className="font-mono text-5xl font-medium">{d.latestWinningNumber}</span>
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase text-muted-foreground">LATEST COMPLETED DRAW</p>
+            <p className="mt-1 break-all font-mono text-sm">{d.latestCompletedPeriod ?? "—"}</p>
+            <div className="mt-2 flex items-center gap-2">
+              <SizeSignalPill size={d.latestSize} />
+              {d.latestWinningNumber !== null && d.latestColor && (
+                <DigitBall digit={d.latestWinningNumber} color={d.latestColor} />
+              )}
+              <span className="text-xs capitalize text-muted-foreground">{d.latestColor}</span>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground" title={d.latestDrawnAt ?? ""}>
+              {formatPkt(d.latestDrawnAt)}
             </p>
-            <p className="mt-0.5 tabular-nums-mono text-[11px] text-muted-foreground">
-              {data.latencyMs} ms latency · {data.upstreamLagPeriods.toLocaleString()} period lag
-            </p>
-          </div>
-
-          <div className="rounded-md border border-border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Total Stored Records</p>
-            <p className="mt-1 tabular-nums-mono text-sm font-semibold">
-              {data.totalStoredRecords.toLocaleString()} draws
-            </p>
-            <p className="mt-0.5 tabular-nums-mono text-[11px] text-muted-foreground">
-              {data.archiveRecordCount.toLocaleString()} archive ·{" "}
-              {data.liveIngestedRecordCount.toLocaleString()} live ingested
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {d.latestSource === "public_outcome_feed"
+                ? "Actual observed public result"
+                : "Historical / manually recorded result"}
             </p>
           </div>
         </div>
-
-        <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/20 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-0.5">
-            <span className="font-medium">
-              Missing Periods:{" "}
-              <span className="tabular-nums-mono">{data.missingPeriodsTotal.toLocaleString()}</span>
-            </span>
-            <p className="text-muted-foreground">
-              Documented historical break after archive period{" "}
-              <span className="tabular-nums-mono">{data.archiveLastPeriod}</span> (
-              {data.documentedAuditGapBaseline.toLocaleString()}-period audit baseline;{" "}
-              {data.historicalGapCount.toLocaleString()} exact calendar slots before live feed
-              {data.firstLivePeriod ? ` at ${data.firstLivePeriod}` : ""}) · Live gaps:{" "}
-              <span className="tabular-nums-mono">{data.liveGapCount.toLocaleString()}</span>.
-            </p>
+        <dl className="grid gap-x-5 gap-y-3 text-xs sm:grid-cols-2">
+          <div>
+            <dt className="text-muted-foreground">Last successful sync</dt>
+            <dd className="mt-1 font-mono text-[11px]">{formatPkt(d.lastSuccessfulSyncAt)}</dd>
           </div>
-          <div className="shrink-0 tabular-nums-mono text-[11px] text-muted-foreground">
-            Live predictions: OFF · Real-money: OFF · Conflicts: {data.lastSyncConflicts}
+          <div>
+            <dt className="text-muted-foreground">Last scheduled delivery</dt>
+            <dd className="mt-1 font-mono text-[11px]">{formatPkt(d.lastScheduledSyncAt)}</dd>
           </div>
-        </div>
-      </CardContent>
-    </Card>
+          <div>
+            <dt className="text-muted-foreground">Upstream latency / lag</dt>
+            <dd className="mt-1 font-mono">
+              {d.latencyMs} ms / {d.upstreamLagPeriods} periods
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Last sync results</dt>
+            <dd className="mt-1 font-mono">
+              {d.lastSyncInserted} added · {d.lastSyncDuplicates} duplicates · {d.lastSyncConflicts}{" "}
+              conflicts
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <div className="mt-5 flex flex-wrap justify-between gap-3 border-t border-border pt-3 text-[10px] text-muted-foreground">
+        <span>
+          Missing periods: {d.missingPeriodsTotal.toLocaleString()} · Historical break:{" "}
+          {d.historicalGapCount.toLocaleString()} · Within live: {d.liveGapCount}
+        </span>
+        <span>LIVE PREDICTIONS OFF · REAL-MONEY OFF</span>
+      </div>
+      {d.error && (
+        <p role="alert" className="mt-3 text-xs text-destructive">
+          {d.error}
+        </p>
+      )}
+    </section>
   );
 }

@@ -186,13 +186,50 @@
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
-  h1, h2, h3 {
+  h1,
+  h2,
+  h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
   }
 }
 
 .tabular-nums-mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Research workspace surface and chart treatments. */
+.dark {
+  --background: oklch(0.13 0.015 258);
+  --card: oklch(0.175 0.018 258);
+  --sidebar: oklch(0.115 0.01 258);
+  --primary: oklch(0.76 0.12 190);
+  --primary-foreground: oklch(0.14 0.015 258);
+  --sidebar-primary: var(--primary);
+  --sidebar-accent: oklch(0.22 0.027 210);
+  --sidebar-accent-foreground: var(--primary);
+  --ring: var(--primary);
+  --chart-1: var(--primary);
+}
+.recharts-default-tooltip {
+  background: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: 12px;
+}
+.recharts-cartesian-axis-tick-value {
+  fill: var(--muted-foreground);
+}
+* {
+  letter-spacing: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
