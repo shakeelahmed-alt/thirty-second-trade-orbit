@@ -36,3 +36,4 @@ use the editor.
 - Protect `/api/public/tick` exclusively with `authenticateCronRequest` so scheduled ticks replace local macOS `launchd` agents without exposing privileged writes.
 - Keep `draws` append-only, restrict `model_configs` rolling-state updates to operator-verified server handlers, and reject missing or malformed trained states with `ModelValidationError` rather than falling back across model families.
 - Keep public AR-Lottery outcome parsing, per-period UTC timestamp derivation, and conflict checks pure under `src/lib/live-ingestion.ts`, and keep `/api/public/tick` in research-only outcome-collection mode with live prediction scheduling and real-money execution disabled.
+- Derive dashboard health from database reads and persisted scheduled ingestion heartbeats, never from assumed scheduler configuration, so missing deliveries remain visible.

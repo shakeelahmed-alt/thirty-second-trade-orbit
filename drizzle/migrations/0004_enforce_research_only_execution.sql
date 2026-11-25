@@ -1,0 +1,5 @@
+ALTER TABLE public.betting_accounts ADD CONSTRAINT betting_accounts_research_only CHECK (dry_run = true AND live = false);
+CREATE OR REPLACE FUNCTION public.enforce_research_only_execution() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$ BEGIN IF NEW.dry_run IS DISTINCT FROM true AND (TG_OP = 'INSERT' OR NEW.dry_run IS DISTINCT FROM OLD.dry_run) THEN RAISE EXCEPTION 'Real-money execution is disabled in research-only mode' USING ERRCODE = '23514'; END IF; RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION public.enforce_research_only_execution() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.enforce_research_only_execution() TO service_role;
+CREATE TRIGGER enforce_research_only_execution BEFORE INSERT OR UPDATE ON public.bet_executions FOR EACH ROW EXECUTE FUNCTION public.enforce_research_only_execution();

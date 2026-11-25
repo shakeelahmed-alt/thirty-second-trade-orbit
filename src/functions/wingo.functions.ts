@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { assertResearchOnlySettings, deriveSystemHealth } from "@/lib/system-health";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -267,7 +268,7 @@ export const getLiveDataStatus = createServerFn({ method: "GET" })
     }
 
     const drawBase = process.env["LOTTERY_DRAW_BASE"] ?? "https://draw.ar-lottery01.com";
-    const [probe, lastSuccessRes] = await Promise.all([
+    const [probe, lastSuccessRes, recentLogsRes, scheduledRes] = await Promise.all([
       fetchPublicOutcomes({ primaryBase: drawBase }),
       sb
         .from("data_ingestion_logs")
@@ -275,10 +276,25 @@ export const getLiveDataStatus = createServerFn({ method: "GET" })
           "synced_at,trigger_source,connection_status,endpoint_used,latency_ms,inserted_count,duplicate_count,conflict_count,rejected_count,error_message",
         )
         .in("connection_status", ["connected", "degraded"])
+        .is("error_message", null)
+        .eq("conflict_count", 0)
         .order("synced_at", { ascending: false })
         .limit(1),
+      sb.from("data_ingestion_logs")
+        .select("connection_status,error_message,conflict_count,rejected_count")
+        .gte("synced_at", new Date(Date.now() - 3_600_000).toISOString())
+        .limit(1000),
+      sb.from("data_ingestion_logs")
+        .select("synced_at")
+        .eq("trigger_source", "scheduled_tick")
+        .is("error_message", null)
+        .eq("conflict_count", 0)
+        .neq("connection_status", "offline")
+        .order("synced_at", { ascending: false }).limit(1),
     ]);
     if (lastSuccessRes.error) throw new Error(lastSuccessRes.error.message);
+    if (recentLogsRes.error) throw new Error(recentLogsRes.error.message);
+    if (scheduledRes.error) throw new Error(scheduledRes.error.message);
 
     const upstreamLatest = probe.records[probe.records.length - 1] ?? null;
     const gap = await computeDatabaseGapSummary(sb, upstreamLatest?.period_number ?? null);
@@ -287,6 +303,16 @@ export const getLiveDataStatus = createServerFn({ method: "GET" })
     const latestCompleted = gap.latestDbDraw;
     return {
       authorized: true as const,
+      databaseStatus: "connected" as const,
+      lastScheduledSyncAt: scheduledRes.data?.[0]?.synced_at ?? null,
+      ...deriveSystemHealth({
+        nowMs: Date.now(),
+        latestDrawnAt: latestCompleted?.drawn_at ?? null,
+        lastScheduledAt: scheduledRes.data?.[0]?.synced_at ?? null,
+        recentFailureCount: (recentLogsRes.data ?? []).filter((log) =>
+          log.connection_status === "offline" || log.error_message || log.conflict_count > 0 || log.rejected_count > 0,
+        ).length,
+      }),
       connectionStatus: probe.connectionStatus,
       endpointUsed: probe.endpointUsed,
       latencyMs: probe.latencyMs,
@@ -644,11 +670,7 @@ export const upsertBettingAccount = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => accountSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    if (data.live || !data.dry_run) {
-      throw new Error(
-        "Real-money live execution is permanently disabled in research-only mode. Keep dry_run enabled and live disabled.",
-      );
-    }
+    assertResearchOnlySettings(data);
     const { data: row, error } = await supabase
       .from("betting_accounts")
       .upsert(
@@ -741,9 +763,7 @@ export const executeSignalForAccount = createServerFn({ method: "POST" })
     let status = "dry_run_ok";
     let responseSummary = `Signed payload ready (sig=${String(signedPayload["signature"]).slice(0, 12)}…)`;
 
-    if (account.live && !account.dry_run) {
-      throw new Error("Real-money live wagering is permanently disabled in research-only mode.");
-    }
+    assertResearchOnlySettings(account);
 
     const predictionId = crypto.randomUUID();
     const { error: logErr } = await supabase.from("bet_executions").insert({

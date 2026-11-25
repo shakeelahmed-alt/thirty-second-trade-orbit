@@ -42,6 +42,9 @@ export function LiveDataStatusPanel() {
   });
 
   const data = statusQuery.data;
+  if (statusQuery.isError) {
+    return <div role="alert" className="rounded-md border border-destructive p-4 text-sm text-destructive">System health unavailable · Database or authorization check failed. Last successful collection cannot be confirmed.</div>;
+  }
   if (statusQuery.isLoading || !data || !data.authorized) {
     return (
       <Card>
@@ -94,6 +97,12 @@ export function LiveDataStatusPanel() {
       </CardHeader>
 
       <CardContent className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="System health">
+          <div className="text-xs"><span className="text-muted-foreground">Database</span><p className="mt-1 font-semibold">Connected</p></div>
+          <div className="text-xs"><span className="text-muted-foreground">Data freshness</span><p className="mt-1 font-semibold">{data.dataFreshness === "fresh" ? "Fresh" : data.dataFreshness === "stale" ? "Stale" : "Unknown"} · {data.dataAgeMs === null ? "—" : `${Math.floor(data.dataAgeMs / 1000)}s old`}</p></div>
+          <div className="text-xs"><span className="text-muted-foreground">Scheduler heartbeat · 1 minute</span><p className="mt-1 font-semibold">{data.schedulerHeartbeat === "receiving" ? "Receiving" : data.schedulerHeartbeat === "overdue" ? "Overdue" : "Unverified"}</p><p className="mt-1 break-words text-muted-foreground">{formatUtc(data.lastScheduledSyncAt)}</p></div>
+          <div className="text-xs"><span className="text-muted-foreground">Sync failures · last hour</span><p className={`mt-1 font-semibold ${data.recentFailureCount > 0 ? "text-destructive" : "text-foreground"}`}>{data.recentFailureCount}</p></div>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-md border border-border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">Latest Completed Period</p>
@@ -103,6 +112,7 @@ export function LiveDataStatusPanel() {
             <p className="mt-0.5 tabular-nums-mono text-[11px] text-muted-foreground">
               {formatUtc(data.latestDrawnAt)}
             </p>
+            <p className="mt-1 text-[11px] text-muted-foreground">{data.latestSource === "public_outcome_feed" ? "Actual public outcome" : "Historical / manually recorded"}</p>
           </div>
 
           <div className="rounded-md border border-border bg-muted/30 p-3">

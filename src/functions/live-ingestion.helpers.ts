@@ -64,7 +64,7 @@ export async function computeDatabaseGapSummary(
   sb: SupabaseClient<Database>,
   upstreamLatestPeriod: string | null,
 ): Promise<DatabaseGapSummary> {
-  const [totalRes, archiveRes, liveCountRes, latestRes, livePeriodsRes] = await Promise.all([
+  const [totalRes, archiveRes, liveCountRes, latestRes] = await Promise.all([
     sb.from("draws").select("id", { count: "exact", head: true }),
     sb.from("draws").select("id", { count: "exact", head: true }).eq("source", "archive_migration"),
     sb.from("draws").select("id", { count: "exact", head: true }).eq("source", "public_outcome_feed"),
@@ -73,25 +73,37 @@ export async function computeDatabaseGapSummary(
       .select("period_number,result_number,size,color,drawn_at,source")
       .order("period_number", { ascending: false })
       .limit(1),
-    sb
-      .from("draws")
-      .select("period_number")
-      .eq("source", "public_outcome_feed")
-      .order("period_number", { ascending: true })
-      .limit(2000),
   ]);
 
   if (totalRes.error) throw new Error(totalRes.error.message);
   if (latestRes.error) throw new Error(latestRes.error.message);
-  if (livePeriodsRes.error) throw new Error(livePeriodsRes.error.message);
+  if (archiveRes.error) throw new Error(archiveRes.error.message);
+  if (liveCountRes.error) throw new Error(liveCountRes.error.message);
 
   const latestRow = latestRes.data?.[0] ?? null;
-  const livePeriods = (livePeriodsRes.data ?? []).map((r) => r.period_number);
+  // Keyset pagination keeps gaps visible beyond the first 2,000 live records.
+  const livePeriods: string[] = [];
+  let cursor: string | null = null;
+  while (true) {
+    let query = sb.from("draws").select("period_number")
+      .eq("source", "public_outcome_feed")
+      .order("period_number", { ascending: true }).limit(1000);
+    if (cursor) query = query.gt("period_number", cursor);
+    const page = await query;
+    if (page.error) throw new Error(page.error.message);
+    const rows = page.data ?? [];
+    livePeriods.push(...rows.map((row) => row.period_number));
+    const last = rows[rows.length - 1]?.period_number;
+    if (rows.length < 1000 || !last) break;
+    cursor = last;
+  }
   const firstLivePeriod = livePeriods[0] ?? null;
 
   let liveGapCount = 0;
   for (let i = 1; i < livePeriods.length; i++) {
-    liveGapCount += computeMissingPeriods(livePeriods[i - 1]!, livePeriods[i]!);
+    const previous = livePeriods[i - 1];
+    const current = livePeriods[i];
+    if (previous && current) liveGapCount += computeMissingPeriods(previous, current);
   }
 
   const anchorAfterArchive = firstLivePeriod ?? upstreamLatestPeriod;
@@ -149,7 +161,7 @@ export async function runPublicOutcomeIngestion(
 
   if (!fetchRes.ok) {
     const gapSummary = await computeDatabaseGapSummary(sb, null);
-    await sb.from("data_ingestion_logs").insert({
+    const { error: offlineLogError } = await sb.from("data_ingestion_logs").insert({
       synced_at: syncedAt,
       trigger_source: opts.triggerSource,
       connection_status: "offline",
@@ -171,6 +183,7 @@ export async function runPublicOutcomeIngestion(
       conflicts_json: [] as Json,
       error_message: fetchRes.error,
     });
+    if (offlineLogError) throw new Error(offlineLogError.message);
 
     return {
       ok: false,
@@ -249,13 +262,15 @@ export async function runPublicOutcomeIngestion(
       });
     } else if (insErr.code === "23505") {
       // Concurrent writer inserted this period first; re-read to verify no conflict
-      const { data: raced } = await sb
+      const { data: raced, error: raceError } = await sb
         .from("draws")
         .select("period_number,result_number,size,color")
         .eq("game", "wingo")
         .eq("interval", "30s")
         .eq("period_number", rec.period_number)
         .maybeSingle();
+      if (raceError) throw new Error(raceError.message);
+      if (!raced) throw new Error(`Concurrent draw ${rec.period_number} could not be verified`);
       if (raced) {
         const check = detectOutcomeConflict(raced, rec);
         if (check.isConflict) {
