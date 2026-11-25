@@ -1,0 +1,422 @@
+import { useState, type FormEvent } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { toast } from "sonner";
+import { FlaskConical } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { formatPct, SizeSignalPill } from "@/components/signal-badges";
+import { useAuth } from "@/hooks/use-auth";
+import type { BayesianOrderDetail, ChampionMemberVote } from "@/lib/models/types";
+import { getDashboardSnapshot, runWalkForwardBacktest } from "@/server/wingo.functions";
+
+const dashboardQueryOptions = queryOptions({
+  queryKey: ["wingo-dashboard"],
+  queryFn: () => getDashboardSnapshot(),
+  staleTime: 10_000,
+});
+
+export const Route = createFileRoute("/models")({
+  head: () => ({
+    meta: [
+      { title: "Models & Backtest Lab — WinGo Quant Desk" },
+      {
+        name: "description",
+        content:
+          "Inspect Bayesian Order Mixture, Accuracy Champion 5-member votes, Rolling LUT tables, and run walk-forward evaluations.",
+      },
+      { property: "og:title", content: "Models & Backtest Lab — WinGo Quant Desk" },
+      { property: "og:description", content: "Inspect WinGo 30s model internals and run walk-forward backtests." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQueryOptions),
+  component: ModelsLabPage,
+});
+
+function ModelsLabPage() {
+  const { data } = useSuspenseQuery(dashboardQueryOptions);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const backtestFn = useServerFn(runWalkForwardBacktest);
+
+  const [btModel, setBtModel] = useState<"wingo_30s_size_v1" | "wingo_30s_size_v2">("wingo_30s_size_v2");
+  const [oosSteps, setOosSteps] = useState("500");
+  const [minEdge, setMinEdge] = useState("0.02");
+  const [lastResult, setLastResult] = useState<{
+    title: string;
+    summary: {
+      n_oos: number;
+      n_played: number;
+      hits: number;
+      accuracy: number | null;
+      coverage: number;
+      brier: number;
+      p_value_vs_coin: number;
+      edge_claim: boolean;
+    };
+  } | null>(null);
+
+  const btMutation = useMutation({
+    mutationFn: () => {
+      const payload =
+        btModel === "wingo_30s_size_v2"
+          ? { model_id: btModel, oos_steps: Number(oosSteps), min_edge: Number(minEdge) }
+          : { model_id: btModel, oos_steps: Number(oosSteps) };
+      return backtestFn({ data: payload });
+    },
+    onSuccess: (res) => {
+      setLastResult({ title: res.title, summary: res.summary });
+      toast.success(`Walk-forward saved: ${res.title}`);
+      void queryClient.invalidateQueries({ queryKey: ["wingo-draws-research"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Backtest failed."),
+  });
+
+  function handleRunBacktest(e: FormEvent) {
+    e.preventDefault();
+    const steps = Number(oosSteps);
+    const edge = Number(minEdge);
+    if (!Number.isInteger(steps) || steps < 50 || steps > 1500) {
+      toast.error("OOS steps must be an integer between 50 and 1,500.");
+      return;
+    }
+    if (btModel === "wingo_30s_size_v2" && (Number.isNaN(edge) || edge < 0 || edge > 0.25)) {
+      toast.error("Minimum edge must be between 0.00 and 0.25.");
+      return;
+    }
+    btMutation.mutate();
+  }
+
+  const bayesianSig = data.signals.find((s) => s.family === "bayesian_mixture");
+  const bayesianDetails = Array.isArray(bayesianSig?.details)
+    ? (bayesianSig.details as BayesianOrderDetail[])
+    : [];
+  const bayesianChartData = bayesianDetails.map((d) => ({
+    order: `O${d.order}`,
+    edgePct: Number((d.edge * 100).toFixed(3)),
+    support: d.support,
+    weight: Number((d.weight * 100).toFixed(1)),
+  }));
+
+  const champSig = data.signals.find((s) => s.family === "accuracy_champion");
+  const champVotes = Array.isArray(champSig?.details)
+    ? (champSig.details as ChampionMemberVote[])
+    : [];
+
+  const lutSig = data.signals.find((s) => s.family === "lut_rolling");
+  const lutDetails = (lutSig?.details ?? null) as {
+    digit2?: { key: string; pick: "big" | "small" | null; conf: number; big: number; small: number };
+    size3?: { key: string; pick: "big" | "small" | null; conf: number; big: number; small: number };
+    color2?: { key: string; pick: "big" | "small" | null; conf: number; big: number; small: number };
+  } | null;
+
+  return (
+    <div className="space-y-6">
+      <section className="border-b border-border pb-4">
+        <h1 className="text-2xl font-bold tracking-tight">Models & Walk-Forward Lab</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          All 6 migrated predictors with live state inspection for period{" "}
+          <span className="tabular-nums-mono">{data.nextPeriod}</span>
+        </p>
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {data.models.map((m) => {
+          const sig = data.signals.find((s) => s.model_id === m.model_id);
+          const acc = m.cumulative_bets > 0 ? m.cumulative_hits / m.cumulative_bets : null;
+          const cov =
+            m.cumulative_bets + m.cumulative_abstains > 0
+              ? m.cumulative_bets / (m.cumulative_bets + m.cumulative_abstains)
+              : null;
+          return (
+            <Card key={m.model_id}>
+              <CardHeader className="pb-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">{m.display_name}</CardTitle>
+                    <CardDescription className="tabular-nums-mono text-xs">{m.model_id}</CardDescription>
+                  </div>
+                  <Badge variant="outline" className="text-[10px]">
+                    {m.online_update ? "Online" : "Static"}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Next signal</span>
+                  {sig ? (
+                    <SizeSignalPill
+                      size={sig.predicted_size}
+                      abstained={sig.abstained}
+                      candidate={sig.candidate_size}
+                    />
+                  ) : (
+                    "—"
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/60 p-2 tabular-nums-mono">
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">Accuracy</div>
+                    <div className="font-semibold">{formatPct(acc)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">Coverage</div>
+                    <div className="font-semibold">{formatPct(cov, 1)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">Updates</div>
+                    <div className="font-semibold">{m.n_rolling_updates.toLocaleString()}</div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-muted-foreground tabular-nums-mono">
+                  <span>Watermark</span>
+                  <span>{m.watermark_period ?? "—"}</span>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </section>
+
+      <section className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Bayesian Order Mixture (Orders 1–10)</CardTitle>
+            <CardDescription>
+              Posterior edge by Markov order weighted by n/(n+τ), τ=20, α=2.0
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={bayesianChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+                  <XAxis dataKey="order" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} unit="%" />
+                  <Tooltip />
+                  <ReferenceLine y={0} stroke="var(--color-muted-foreground)" />
+                  <Bar dataKey="edgePct" name="Edge (%)" fill="var(--color-chart-1)" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Order</TableHead>
+                    <TableHead className="text-right">Small / Big</TableHead>
+                    <TableHead className="text-right">Support</TableHead>
+                    <TableHead className="text-right">Weight</TableHead>
+                    <TableHead className="text-right">Edge</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {bayesianDetails.map((d) => (
+                    <TableRow key={d.order}>
+                      <TableCell className="tabular-nums-mono text-xs">Order {d.order}</TableCell>
+                      <TableCell className="text-right tabular-nums-mono text-xs">
+                        {d.counts[0]} / {d.counts[1]}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums-mono text-xs">{d.support}</TableCell>
+                      <TableCell className="text-right tabular-nums-mono text-xs">
+                        {(d.weight * 100).toFixed(1)}%
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums-mono text-xs">
+                        {d.edge >= 0 ? "+" : ""}
+                        {(d.edge * 100).toFixed(2)}%
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Accuracy Champion 5-Member Votes</CardTitle>
+              <CardDescription>
+                Unanimous 5/5 agreement gate across rolling and static size/digit context tables
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Member</TableHead>
+                    <TableHead>Vote</TableHead>
+                    <TableHead className="text-right">Small / Big Counts</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {champVotes.map((v) => (
+                    <TableRow key={v.member}>
+                      <TableCell className="tabular-nums-mono text-xs">{v.member}</TableCell>
+                      <TableCell>
+                        <SizeSignalPill size={v.pick} />
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums-mono text-xs">
+                        {v.counts[0]} / {v.counts[1]}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Rolling Context LUT (agree_d2_s3_c2)</CardTitle>
+              <CardDescription>Requires digit2, size3, and color2 lookups to agree</CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Feature</TableHead>
+                    <TableHead>Context Key</TableHead>
+                    <TableHead>Vote</TableHead>
+                    <TableHead className="text-right">Big / Small</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(["digit2", "size3", "color2"] as const).map((k) => {
+                    const row = lutDetails?.[k];
+                    return (
+                      <TableRow key={k}>
+                        <TableCell className="tabular-nums-mono text-xs">{k}</TableCell>
+                        <TableCell className="tabular-nums-mono text-xs">{row?.key ?? "—"}</TableCell>
+                        <TableCell>
+                          <SizeSignalPill size={row?.pick ?? null} abstained={!row?.pick} />
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums-mono text-xs">
+                          {row ? `${row.big} / ${row.small}` : "—"}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Walk-Forward Backtest Runner</CardTitle>
+          <CardDescription>
+            Evaluate Markov v1 or Calibrated v2 on stored WinGo 30s draws and persist the report in Lovable Cloud.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form onSubmit={handleRunBacktest} className="grid gap-4 sm:grid-cols-4 sm:items-end">
+            <div className="space-y-1.5">
+              <Label>Model</Label>
+              <Select
+                value={btModel}
+                onValueChange={(v) => setBtModel(v as "wingo_30s_size_v1" | "wingo_30s_size_v2")}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="wingo_30s_size_v2">wingo_30s_size_v2 (Calibrated)</SelectItem>
+                  <SelectItem value="wingo_30s_size_v1">wingo_30s_size_v1 (Baseline)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="bt-oos">OOS Steps (50–1,500)</Label>
+              <Input
+                id="bt-oos"
+                type="number"
+                min={50}
+                max={1500}
+                value={oosSteps}
+                onChange={(e) => setOosSteps(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="bt-edge">Min Edge (v2 abstain)</Label>
+              <Input
+                id="bt-edge"
+                type="number"
+                step="0.005"
+                min={0}
+                max={0.25}
+                disabled={btModel !== "wingo_30s_size_v2"}
+                value={minEdge}
+                onChange={(e) => setMinEdge(e.target.value)}
+              />
+            </div>
+            <div>
+              {user ? (
+                <Button type="submit" className="w-full" disabled={btMutation.isPending}>
+                  <FlaskConical className="mr-1.5 h-4 w-4" />
+                  {btMutation.isPending ? "Running…" : "Run Walk-Forward"}
+                </Button>
+              ) : (
+                <Button asChild variant="secondary" className="w-full">
+                  <Link to="/auth">Sign in to run</Link>
+                </Button>
+              )}
+            </div>
+          </form>
+
+          {lastResult && (
+            <div className="grid gap-3 rounded-lg border border-border bg-muted/40 p-4 sm:grid-cols-5 tabular-nums-mono text-xs">
+              <div>
+                <div className="text-muted-foreground">Selective Acc</div>
+                <div className="text-base font-semibold">{formatPct(lastResult.summary.accuracy)}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Played / OOS</div>
+                <div className="text-base font-semibold">
+                  {lastResult.summary.n_played} / {lastResult.summary.n_oos}
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Coverage</div>
+                <div className="text-base font-semibold">{formatPct(lastResult.summary.coverage, 1)}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Brier Score</div>
+                <div className="text-base font-semibold">{lastResult.summary.brier.toFixed(4)}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">p-value vs 50%</div>
+                <div className="text-base font-semibold">{lastResult.summary.p_value_vs_coin.toFixed(4)}</div>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

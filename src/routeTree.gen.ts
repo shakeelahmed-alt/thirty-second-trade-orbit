@@ -10,33 +10,115 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as DrawsRouteImport } from './routes/draws'
+import { Route as ExecutionRouteImport } from './routes/execution'
+import { Route as ModelsRouteImport } from './routes/models'
+import { Route as RunsRouteImport } from './routes/runs'
+import { Route as ApiPublicTickRouteImport } from './routes/api/public/tick'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DrawsRoute = DrawsRouteImport.update({
+  id: '/draws',
+  path: '/draws',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExecutionRoute = ExecutionRouteImport.update({
+  id: '/execution',
+  path: '/execution',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ModelsRoute = ModelsRouteImport.update({
+  id: '/models',
+  path: '/models',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RunsRoute = RunsRouteImport.update({
+  id: '/runs',
+  path: '/runs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicTickRoute = ApiPublicTickRouteImport.update({
+  id: '/api/public/tick',
+  path: '/api/public/tick',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/draws': typeof DrawsRoute
+  '/execution': typeof ExecutionRoute
+  '/models': typeof ModelsRoute
+  '/runs': typeof RunsRoute
+  '/api/public/tick': typeof ApiPublicTickRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/draws': typeof DrawsRoute
+  '/execution': typeof ExecutionRoute
+  '/models': typeof ModelsRoute
+  '/runs': typeof RunsRoute
+  '/api/public/tick': typeof ApiPublicTickRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/draws': typeof DrawsRoute
+  '/execution': typeof ExecutionRoute
+  '/models': typeof ModelsRoute
+  '/runs': typeof RunsRoute
+  '/api/public/tick': typeof ApiPublicTickRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/draws'
+    | '/execution'
+    | '/models'
+    | '/runs'
+    | '/api/public/tick'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/auth'
+    | '/draws'
+    | '/execution'
+    | '/models'
+    | '/runs'
+    | '/api/public/tick'
+  id:
+    | '__root__'
+    | '/'
+    | '/auth'
+    | '/draws'
+    | '/execution'
+    | '/models'
+    | '/runs'
+    | '/api/public/tick'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthRoute: typeof AuthRoute
+  DrawsRoute: typeof DrawsRoute
+  ExecutionRoute: typeof ExecutionRoute
+  ModelsRoute: typeof ModelsRoute
+  RunsRoute: typeof RunsRoute
+  ApiPublicTickRoute: typeof ApiPublicTickRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +130,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/draws': {
+      id: '/draws'
+      path: '/draws'
+      fullPath: '/draws'
+      preLoaderRoute: typeof DrawsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/execution': {
+      id: '/execution'
+      path: '/execution'
+      fullPath: '/execution'
+      preLoaderRoute: typeof ExecutionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/models': {
+      id: '/models'
+      path: '/models'
+      fullPath: '/models'
+      preLoaderRoute: typeof ModelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runs': {
+      id: '/runs'
+      path: '/runs'
+      fullPath: '/runs'
+      preLoaderRoute: typeof RunsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/tick': {
+      id: '/api/public/tick'
+      path: '/api/public/tick'
+      fullPath: '/api/public/tick'
+      preLoaderRoute: typeof ApiPublicTickRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthRoute: AuthRoute,
+  DrawsRoute: DrawsRoute,
+  ExecutionRoute: ExecutionRoute,
+  ModelsRoute: ModelsRoute,
+  RunsRoute: RunsRoute,
+  ApiPublicTickRoute: ApiPublicTickRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

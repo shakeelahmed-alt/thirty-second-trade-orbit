@@ -1,0 +1,106 @@
+{
+  "source": "code-archive",
+  "archive_name": "pre_project.zip",
+  "project_root": "pre_project/all_three_features_rolling_paper_live_v2",
+  "detected_stack": "Python 3 CLI research, paper-trading, and live-betting pipeline with macOS launchd supervisors and JSON/JSONL storage",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "scripts/_model.py, scripts/research/_bayesian_mixture.py, scripts/research/_accuracy_champion.py, scripts/research/_lut.py, scripts/hourly_supervisor.py, scripts/walk_forward.py, scripts/live_scoreboard.py",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Port all 5 prediction engines, walk-forward evaluation, supervisor stop-gates, and Basant MD5 request signer into TanStack Start + TypeScript web application"
+    },
+    {
+      "capability": "schema",
+      "source": "config/data_model.json + stats/*.json + config/betting/accounts/*",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Create Lovable Cloud PostgreSQL tables for draws, model_configs, predictions, hourly_runs, eval_reports, betting_accounts, and bet_executions with explicit grants and RLS"
+    },
+    {
+      "capability": "records",
+      "source": "data/paper_bayesian/mixture_state.json, data/paper_accuracy/champion_state.json, data/paper_rolling/lut_live_state.json, models/research/wingo_30s_size_lut_tables_v0.json, stats/*.json, eval/research/*_latest.json, recent draws & sanitized executions/acc_demo_bayesian/bets.jsonl",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Sanitize archive records via inspect_external_project.py --sanitize-records and load trained model states, 589 hourly runs, eval reports, latest 2,500 draws, recent predictions, and sanitized bet audit rows into Lovable Cloud"
+    },
+    {
+      "capability": "auth_identities",
+      "source": "No internal end-user table in source archive (single-operator local pipeline)",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Enable Lovable Cloud email/password authentication with verified email sign-in for operator mutations"
+    },
+    {
+      "capability": "authorization",
+      "source": "Single-operator local scripts + config/betting/accounts/acc_demo_bayesian",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Enforce RLS scoping private betting accounts and operator mutations to authenticated owners and roles; keep public research views read-only"
+    },
+    {
+      "capability": "uploaded_file_bytes",
+      "source": "No user-uploaded media blobs in source archive (652k-row raw JSONL draw dumps are already folded into trained model state tables)",
+      "outcome": "not_applicable",
+      "status": "complete",
+      "next_action": "None"
+    },
+    {
+      "capability": "external_providers",
+      "source": "Public AR-Lottery draw clock (draw.ar-lottery01.com/WinGo/WinGo_30S.json), external wingoprediction.live Supabase REST results API, Basant/AR-Lottery betting API (basantapi.com / api.ar-lottery01.com)",
+      "outcome": "preserve",
+      "status": "in_progress",
+      "next_action": "Preserve public draw clock polling and signed Basant/AR-Lottery API client server-side; keep external tokens in Project Secrets (never copied from archive)"
+    },
+    {
+      "capability": "public_endpoints",
+      "source": "New secured scheduled-tick endpoint replacing local launchd loops",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Implement /api/public/tick server route protected by CRON_SECRET bearer header for external scheduler invocation"
+    },
+    {
+      "capability": "callbacks",
+      "source": "None detected in source archive",
+      "outcome": "not_applicable",
+      "status": "complete",
+      "next_action": "None"
+    },
+    {
+      "capability": "webhooks",
+      "source": "None detected in source archive",
+      "outcome": "not_applicable",
+      "status": "complete",
+      "next_action": "None"
+    },
+    {
+      "capability": "schedules",
+      "source": "launchd/com.statistics.hourly-{live,paper-bayesian,paper-accuracy,paper-lut,paper-rolling-lut,betting-bayesian}.plist",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Expose manual and cron-callable tick runner (/api/public/tick); configure external cron scheduler after publish to replace macOS launchd agents"
+    },
+    {
+      "capability": "secrets",
+      "source": "Excluded credential files: wingo-auth.json, config/wingo_supabase_session.json, config/betting/accounts/acc_demo_bayesian/account.json & session.json",
+      "outcome": "preserve",
+      "status": "pending_user",
+      "next_action": "After preview, supply optional WINGO_RESULTS_ACCESS_TOKEN, BASANT_LOTTERY_TOKEN, and CRON_SECRET via Project Secrets if live external sync or live betting is desired"
+    },
+    {
+      "capability": "cutover",
+      "source": "Local macOS launchd plists and JSONL files",
+      "outcome": "migrate",
+      "status": "pending_user",
+      "next_action": "Disable local launchd jobs once Lovable Cloud scheduled tick and live credentials are verified"
+    },
+    {
+      "capability": "verification",
+      "source": "End-to-end build, unit tests for all 5 model engines, DB CRUD, auth flow, and browser verification",
+      "outcome": "migrate",
+      "status": "in_progress",
+      "next_action": "Run unit tests, verify build logs, verify live preview and CRUD flows with Playwright"
+    }
+  ]
+}
