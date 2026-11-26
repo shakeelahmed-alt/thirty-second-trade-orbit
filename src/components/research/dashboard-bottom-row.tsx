@@ -154,8 +154,10 @@ export function DashboardBottomRow({
 
           <dl className="grid min-w-[160px] flex-1 grid-cols-1 gap-1.5 text-xs">
             <div className="flex items-center justify-between rounded bg-secondary/50 px-2.5 py-1.5">
-              <dt className="text-muted-foreground">Total Predictions</dt>
-              <dd className="tabular-nums-mono font-semibold">{overall.issued.toLocaleString()}</dd>
+              <dt className="text-muted-foreground">Processed · Issued</dt>
+              <dd className="tabular-nums-mono font-semibold">
+                {overall.processed.toLocaleString()} / {overall.issued.toLocaleString()}
+              </dd>
             </div>
             <div className="flex items-center justify-between rounded bg-status-running/10 px-2.5 py-1.5">
               <dt className="text-status-running">HIT</dt>
@@ -172,7 +174,7 @@ export function DashboardBottomRow({
             <div className="flex items-center justify-between rounded bg-status-observed/10 px-2.5 py-1.5">
               <dt className="text-status-observed">Observed · Abstain</dt>
               <dd className="tabular-nums-mono font-semibold text-status-observed">
-                {overall.observed} · {overall.abstains}
+                {overall.observed.toLocaleString()} · {overall.abstains.toLocaleString()}
               </dd>
             </div>
           </dl>

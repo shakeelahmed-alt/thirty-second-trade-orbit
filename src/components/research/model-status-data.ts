@@ -32,6 +32,84 @@ export const MODEL_SHORT_NAMES: Record<string, string> = {
   wingo_30s_size_bayesian_order_mixture_v0: "Bayesian Order Mixture",
 };
 
+export function classifyModelConfigStatus(rawStatus: string | null | undefined): {
+  label: string;
+  tone: StatusTone;
+  description: string;
+} {
+  const key = (rawStatus ?? "").trim().toLowerCase();
+  switch (key) {
+    case "baseline":
+      return {
+        label: "BASELINE",
+        tone: "predicted",
+        description: "Preserved baseline configuration (paper research only)",
+      };
+    case "hourly_live_baseline":
+      return {
+        label: "HOURLY BASELINE",
+        tone: "predicted",
+        description: "Preserved hourly baseline configuration (paper research only)",
+      };
+    case "research_only":
+      return {
+        label: "RESEARCH ONLY",
+        tone: "observed",
+        description: "Research-only model configuration",
+      };
+    case "research_shadow_candidate":
+      return {
+        label: "SHADOW CANDIDATE",
+        tone: "observed",
+        description: "Research shadow candidate configuration",
+      };
+    case "research_champion":
+      return {
+        label: "RESEARCH CHAMPION",
+        tone: "running",
+        description: "Research champion configuration (paper research only)",
+      };
+    case "active":
+    case "running":
+      return {
+        label: "ACTIVE",
+        tone: "running",
+        description: "Active model configuration",
+      };
+    case "paused":
+      return {
+        label: "PAUSED",
+        tone: "paused",
+        description: "Paused model configuration",
+      };
+    case "stopped":
+    case "disabled":
+      return {
+        label: "STOPPED",
+        tone: "miss",
+        description: "Stopped model configuration",
+      };
+    default:
+      return {
+        label: key ? key.replace(/_/g, " ").toUpperCase() : "UNSPECIFIED",
+        tone: "abstain",
+        description: `Stored configuration status: ${rawStatus || "none"}`,
+      };
+  }
+}
+
+export function classifyPaperRuntimeStatus(paper: {
+  issued: number;
+  processed: number;
+  pending: number;
+  observed: number;
+}): { label: string; tone: StatusTone } {
+  if (paper.pending > 0) return { label: "PENDING", tone: "pending" };
+  if (paper.processed > 0) return { label: "ACTIVE", tone: "running" };
+  if (paper.observed > 0) return { label: "OBSERVED", tone: "observed" };
+  return { label: "IDLE", tone: "abstain" };
+}
+
 export function classifyPredictionStatus(
   p: PredictionEvidence,
   matchedDraws?: Record<string, MatchedDrawOutcome>,
@@ -92,10 +170,14 @@ export function paperStatusData(
       );
     });
   const resolved = prepareEvidence(issued).rows;
+  const classifiedIssued = issued.map((p) => classifyPredictionStatus(p, matchedDraws));
   const hits = resolved.filter((p) => !p.abstained && p.hit === true).length;
   const misses = resolved.filter((p) => !p.abstained && p.hit === false).length;
   const abstains = resolved.filter((p) => p.abstained).length;
-  const pending = issued.filter((p) => !p.resolved_at_utc).length;
+  const observed = classifiedIssued.filter((c) => c.status === "OBSERVED").length;
+  const predicted = classifiedIssued.filter((c) => c.status === "PREDICTED").length;
+  const pendingOnly = classifiedIssued.filter((c) => c.status === "PENDING").length;
+  const pending = pendingOnly + predicted;
   const streakSummary = analyzeStreaks(resolved);
   // Start at the latest issued period; pending/invalid/abstained evidence breaks the streak.
   const sequence = [...issued].sort((a, b) => b.period_number.localeCompare(a.period_number));
@@ -136,7 +218,10 @@ export function paperStatusData(
     : null;
   return {
     ...countMetrics(hits, hits + misses, abstains),
-    observed: resolved.length,
+    processed: resolved.length,
+    observed,
+    pendingOnly,
+    predicted,
     pending,
     issued: issued.length,
     streak: streak ? `${streak} ${latest?.hit ? "HIT" : "MISS"}` : null,
@@ -224,7 +309,11 @@ export function filterPredictionHistory(
     }))
     .filter(({ prediction, classified, datePkt }) => {
       if (filters.modelId !== "all" && prediction.model_id !== filters.modelId) return false;
-      if (filters.track === "historical" && prediction.run_mode === "paper_auto") return false;
+      if (
+        filters.track === "historical" &&
+        (prediction.run_mode === "paper_auto" || prediction.run_mode === "paper_rolling_exp")
+      )
+        return false;
       if (
         filters.track !== "all" &&
         filters.track !== "historical" &&

@@ -72,7 +72,11 @@ function CommandCenterPage() {
 
   return (
     <div className="space-y-4">
-      <SystemStatusStrip health={health} predictions={data.predictions} />
+      <SystemStatusStrip
+        health={health}
+        predictions={data.predictions}
+        matchedDraws={data.matchedDraws}
+      />
       <LiveGameRow draws={recentDraws} predictions={data.predictions} />
       <div className="grid gap-4 xl:grid-cols-12">
         <div className="min-w-0 xl:col-span-9">

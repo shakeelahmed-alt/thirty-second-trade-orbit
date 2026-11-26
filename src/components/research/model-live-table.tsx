@@ -11,6 +11,8 @@ import {
 import { formatPct } from "@/components/signal-badges";
 import { formatPkt } from "@/lib/research/metrics";
 import {
+  classifyModelConfigStatus,
+  classifyPaperRuntimeStatus,
   MODEL_SHORT_NAMES,
   paperStatusData,
   type MatchedDrawOutcome,
@@ -69,6 +71,7 @@ export function ModelLiveTable({
               <TableHead className="px-1 text-right">OBS</TableHead>
               <TableHead className="px-1 text-right">ABS</TableHead>
               <TableHead className="px-1 text-right">Pend</TableHead>
+              <TableHead className="px-1 text-right">Proc</TableHead>
               <TableHead className="px-1.5 text-right">Accuracy (95% CI)</TableHead>
               <TableHead className="px-1.5 text-center">Streak / Max</TableHead>
               <TableHead className="px-1.5">Last Pred / Actual</TableHead>
@@ -78,9 +81,8 @@ export function ModelLiveTable({
           <TableBody>
             {ordered.map((m, idx) => {
               const paper = paperStatusData(predictions, m.model_id, matchedDraws);
-              const s = m.status.toLowerCase();
-              const isRunning = s === "active" || s === "running" || paper.issued > 0;
-              const runLabel = isRunning ? "RUNNING" : s === "stopped" ? "STOPPED" : "PAUSED";
+              const configStatus = classifyModelConfigStatus(m.status);
+              const runtimeStatus = classifyPaperRuntimeStatus(paper);
               const lp = paper.lastPrediction;
               const predLabel = lp?.predicted_size
                 ? lp.predicted_size === "big"
@@ -106,14 +108,18 @@ export function ModelLiveTable({
                     </p>
                   </TableCell>
                   <TableCell className="px-1.5 py-2">
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="flex flex-col items-start gap-1">
                       <StatusBadge
-                        label={runLabel}
-                        tone={isRunning ? "running" : runLabel === "STOPPED" ? "miss" : "paused"}
+                        label={configStatus.label}
+                        tone={configStatus.tone}
+                        title={configStatus.description}
+                        compact
                       />
                       <StatusBadge
-                        label={paper.issued ? "ACTIVE" : "IDLE"}
-                        tone={paper.issued ? "running" : "abstain"}
+                        label={runtimeStatus.label}
+                        tone={runtimeStatus.tone}
+                        title={`Runtime paper evaluation: ${paper.processed.toLocaleString()} processed, ${paper.pending} awaiting draw`}
+                        compact
                       />
                     </div>
                   </TableCell>
@@ -131,6 +137,9 @@ export function ModelLiveTable({
                   </TableCell>
                   <TableCell className="tabular-nums-mono px-1 py-2 text-right font-semibold text-status-pending">
                     {paper.pending}
+                  </TableCell>
+                  <TableCell className="tabular-nums-mono px-1 py-2 text-right text-muted-foreground">
+                    {paper.processed}
                   </TableCell>
                   <TableCell className="px-1.5 py-2 text-right">
                     <p className="tabular-nums-mono font-semibold">
@@ -177,9 +186,19 @@ export function ModelLiveTable({
                     </p>
                   </TableCell>
                   <TableCell className="tabular-nums-mono whitespace-nowrap px-1.5 py-2 text-right text-[9px] text-muted-foreground">
-                    {paper.updatedAt
-                      ? formatPkt(paper.updatedAt, true).replace(" PKT", "")
-                      : "N/A"}
+                    {paper.updatedAt ? (
+                      <span title={formatPkt(paper.updatedAt)}>
+                        <span className="block text-foreground/80">
+                          {formatPkt(paper.updatedAt, true).replace(" PKT", "").split(", ")[1] ??
+                            formatPkt(paper.updatedAt, true).replace(" PKT", "")}
+                        </span>
+                        <span className="block">
+                          {formatPkt(paper.updatedAt, true).split(", ")[0]}
+                        </span>
+                      </span>
+                    ) : (
+                      "N/A"
+                    )}
                   </TableCell>
                 </TableRow>
               );

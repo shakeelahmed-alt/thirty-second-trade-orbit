@@ -4,7 +4,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatPct } from "@/components/signal-badges";
 import { formatPkt } from "@/lib/research/metrics";
-import { paperStatusData } from "./model-status-data";
+import {
+  classifyModelConfigStatus,
+  classifyPaperRuntimeStatus,
+  paperStatusData,
+  type MatchedDrawOutcome,
+} from "./model-status-data";
 import { StatusBadge, statusToneClass } from "./status-badge";
 import type { ResearchData } from "./use-research";
 const names: Record<string, string> = {
@@ -15,38 +20,45 @@ const names: Record<string, string> = {
   markov_v1: "Markov v1",
   markov_v2: "Markov v2 Calibrated",
 };
-export function ModelSummaries({ models, predictions = [] }: { models: ResearchData["models"]; predictions?: ResearchData["predictions"] }) {
+export function ModelSummaries({
+  models,
+  predictions = [],
+  matchedDraws,
+}: {
+  models: ResearchData["models"];
+  predictions?: ResearchData["predictions"];
+  matchedDraws?: Record<string, MatchedDrawOutcome>;
+}) {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Live model status">
       {models.map((m, index) => {
-        const paper = paperStatusData(predictions, m.model_id);
-        const storedStatus = m.status.toLowerCase();
-        const running = storedStatus === "active" || storedStatus === "running";
-        const status = running ? "RUNNING" : storedStatus === "paused" ? "PAUSED" : storedStatus === "stopped" || storedStatus === "disabled" ? "STOPPED" : "N/A";
+        const paper = paperStatusData(predictions, m.model_id, matchedDraws);
+        const configStatus = classifyModelConfigStatus(m.status);
+        const runtimeStatus = classifyPaperRuntimeStatus(paper);
         const metrics = [
           { label: "HIT", value: paper.hits, tone: "running" },
           { label: "MISS", value: paper.incorrect, tone: "miss" },
           { label: "OBSERVED", value: paper.observed, tone: "observed" },
           { label: "ABSTAIN", value: paper.abstains, tone: "abstain" },
-          { label: "PENDING", value: paper.pending, tone: "pending" },
-          { label: "PREDICTED", value: paper.issued, tone: "predicted" },
+          { label: "PENDING", value: paper.pendingOnly, tone: "pending" },
+          { label: "PREDICTED", value: paper.predicted, tone: "predicted" },
         ] as const;
         return (
           <Card key={m.model_id} className="model-status-card min-w-0 overflow-hidden border-border/80 shadow-none transition-colors duration-200 hover:border-primary/40">
             <CardContent className="p-5">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground"><Cpu className="h-3.5 w-3.5" /> MODEL {String(index + 1).padStart(2, "0")}</span>
-                <StatusBadge label={status} tone={running ? "running" : status === "PAUSED" ? "paused" : status === "STOPPED" ? "miss" : "abstain"} title={`Stored configuration status: ${m.status}; not a live execution heartbeat`} />
+                <StatusBadge label={configStatus.label} tone={configStatus.tone} title={`${configStatus.description} (${m.status}); separate from runtime paper evaluation`} />
               </div>
               <h3 className="min-h-10 text-sm font-semibold leading-5">{names[m.family] ?? m.display_name}</h3>
               <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">{m.model_id}</p>
               <div className="mt-4 flex items-center justify-between gap-2 border-y border-border py-3">
                 <span className="text-xs text-muted-foreground">Paper evaluation</span>
-                <StatusBadge label={paper.pending ? "PENDING" : paper.observed ? "RESOLVED" : "N/A"} tone={paper.pending ? "pending" : paper.observed ? "observed" : "abstain"} />
+                <StatusBadge label={runtimeStatus.label} tone={runtimeStatus.tone} title={`${paper.processed.toLocaleString()} processed · ${paper.issued.toLocaleString()} issued`} />
               </div>
               <div className="flex items-end justify-between gap-3 py-4">
                 <div><p className="mb-1 text-[10px] text-muted-foreground">Paper accuracy</p><strong className="font-mono text-3xl font-medium tabular-nums">{paper.accuracy === null ? "N/A" : formatPct(paper.accuracy)}</strong></div>
-                <div className="text-right text-[10px] text-muted-foreground"><p>{paper.bets.toLocaleString()} scored</p><p className="mt-1">{paper.ci ? `${formatPct(paper.ci.low)} – ${formatPct(paper.ci.high)}` : "N/A"}</p><p className="mt-1">95% Wilson CI</p></div>
+                <div className="text-right text-[10px] text-muted-foreground"><p>{paper.bets.toLocaleString()} scored · {paper.processed.toLocaleString()} proc</p><p className="mt-1">{paper.ci ? `${formatPct(paper.ci.low)} – ${formatPct(paper.ci.high)}` : "N/A"}</p><p className="mt-1">95% Wilson CI</p></div>
               </div>
               <dl className="grid grid-cols-3 gap-x-3 gap-y-4 border-y border-border py-4">
                 {metrics.map((metric) => <div key={metric.label}><dt className={`font-mono text-[9px] ${statusToneClass[metric.tone]}`}>{metric.label}</dt><dd className="mt-1 font-mono text-lg tabular-nums">{paper.issued ? metric.value.toLocaleString() : "N/A"}</dd></div>)}

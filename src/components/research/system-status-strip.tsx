@@ -1,19 +1,21 @@
 import { CalendarClock, Database, HardDrive, LockKeyhole, Target, Wifi } from "lucide-react";
 import type { getLiveDataStatus } from "@/functions/wingo.functions";
 import type { ResearchData } from "./use-research";
-import { paperStatusData } from "./model-status-data";
+import { paperStatusData, type MatchedDrawOutcome } from "./model-status-data";
 import { statusToneClass, type StatusTone } from "./status-badge";
 import datasetManifest from "@/lib/research/dataset-manifest.json";
 
 export function SystemStatusStrip({
   health,
   predictions,
+  matchedDraws,
 }: {
   health: Awaited<ReturnType<typeof getLiveDataStatus>> | null;
   predictions: ResearchData["predictions"];
+  matchedDraws?: Record<string, MatchedDrawOutcome>;
 }) {
   const d = health?.authorized ? health : null;
-  const paper = paperStatusData(predictions);
+  const paper = paperStatusData(predictions, undefined, matchedDraws);
   const recentPaper = Boolean(
     d?.dataFreshness === "fresh" &&
       paper.updatedAt &&
@@ -48,7 +50,7 @@ export function SystemStatusStrip({
     {
       label: "Paper Evaluation",
       value: recentPaper ? "AUTO / ACTIVE" : paper.issued ? "RECORDED" : "IDLE",
-      detail: `${paper.pending} pending · ${paper.observed} obs`,
+      detail: `${paper.processed.toLocaleString()} resolved · ${paper.pending} pend${paper.observed ? ` · ${paper.observed} obs` : ""}`,
       tone: recentPaper ? "running" : paper.issued ? "predicted" : "abstain",
       panel: recentPaper ? "desk-panel-green" : "desk-panel",
       icon: Target,

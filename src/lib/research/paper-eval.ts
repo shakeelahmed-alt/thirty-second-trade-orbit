@@ -12,7 +12,8 @@ import type { DrawRow, SizeLabel } from "@/lib/models/types";
 export const PAPER_AUTO_RUN_MODE = "paper_auto" as const;
 export const RESEARCH_CORRECTION_VERSION = "rolling-cal-v1.2" as const;
 export const RESEARCH_CORRECTION_BASE_COMMIT = "233c82d" as const;
-export const RESEARCH_CORRECTION_DEPLOYED_AT_UTC = "2026-11-26T15:40:00Z" as const;
+// Confirmed production LUT parity cutover boundary (period 20261126100051887).
+export const RESEARCH_CORRECTION_DEPLOYED_AT_UTC = "2026-11-26T15:43:00.930Z" as const;
 
 export type AutomatedPaperRunMode = typeof PAPER_AUTO_RUN_MODE | "paper_rolling_exp";
 

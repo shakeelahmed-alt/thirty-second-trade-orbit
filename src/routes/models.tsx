@@ -200,7 +200,11 @@ function ModelsLabPage() {
             title="Live Model Status"
             subtitle="Prospective paper evaluation · Original historical snapshots preserved"
           />
-          <ModelSummaries models={research.data.models} predictions={research.data.predictions} />
+          <ModelSummaries
+            models={research.data.models}
+            predictions={research.data.predictions}
+            matchedDraws={research.data.matchedDraws}
+          />
         </section>
       )}
       {research.data && (

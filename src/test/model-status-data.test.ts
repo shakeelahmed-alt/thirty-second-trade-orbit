@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyModelConfigStatus,
+  classifyPaperRuntimeStatus,
   classifyPredictionStatus,
   deriveNextPaperConsensus,
   filterPredictionHistory,
@@ -24,12 +26,59 @@ function row(slot: number, hit: boolean | null = true, abstained = false): Predi
   };
 }
 describe("Frontend paper status evidence", () => {
-  it("counts genuine paper hits misses observations abstentions and pending separately", () => {
-    const result = paperStatusData([row(1), row(2, false), row(3, null, true), { ...row(4, null), resolved_at_utc: null }, { ...row(5), run_mode: "historical" }], "model");
-    expect(result.hits).toBe(1); expect(result.incorrect).toBe(1); expect(result.observed).toBe(3); expect(result.abstains).toBe(1); expect(result.pending).toBe(1); expect(result.accuracy).toBe(0.5);
+  it("separates total processed periods from actual OBSERVED status and aligns with prediction history", () => {
+    const result = paperStatusData(
+      [
+        row(1, true, false), // HIT
+        row(2, false, false), // MISS
+        row(3, null, true), // ABSTAIN
+        { ...row(4, null, false), resolved_at_utc: null, actual_size: "big", actual_number: 7 }, // OBSERVED (unresolved draw matched)
+        { ...row(5, null, false), resolved_at_utc: null, actual_size: null, actual_number: null, predicted_size: "small" }, // PREDICTED
+        { ...row(6, null, true), resolved_at_utc: null, actual_size: null, actual_number: null, predicted_size: null }, // PENDING
+        { ...row(7), run_mode: "historical" }, // excluded (non paper_auto)
+      ],
+      "model",
+    );
+    expect(result.hits).toBe(1);
+    expect(result.incorrect).toBe(1);
+    expect(result.abstains).toBe(1);
+    expect(result.processed).toBe(3);
+    expect(result.observed).toBe(1);
+    expect(result.predicted).toBe(1);
+    expect(result.pendingOnly).toBe(1);
+    expect(result.pending).toBe(2);
+    expect(result.issued).toBe(6);
+    expect(result.hits + result.incorrect + result.abstains + result.observed + result.pendingOnly + result.predicted).toBe(result.issued);
+    expect(result.accuracy).toBe(0.5);
   });
   it("excludes duplicate and future-data predictions", () => {
-    expect(paperStatusData([row(1), { ...row(1), id: "duplicate" }, { ...row(2), data_through_period: row(2).period_number }], "model").observed).toBe(1);
+    const res = paperStatusData(
+      [row(1), { ...row(1), id: "duplicate" }, { ...row(2), data_through_period: row(2).period_number }],
+      "model",
+    );
+    expect(res.processed).toBe(1);
+    expect(res.observed).toBe(0);
+  });
+  it("maps all stored model configuration statuses without N/A and separates runtime paper health", () => {
+    for (const stored of [
+      "baseline",
+      "hourly_live_baseline",
+      "research_only",
+      "research_shadow_candidate",
+      "research_champion",
+    ]) {
+      const mapped = classifyModelConfigStatus(stored);
+      expect(mapped.label).not.toBe("N/A");
+      expect(mapped.label.length).toBeGreaterThan(0);
+    }
+    expect(classifyModelConfigStatus("baseline").label).toBe("BASELINE");
+    expect(classifyModelConfigStatus("hourly_live_baseline").label).toBe("HOURLY BASELINE");
+    expect(classifyModelConfigStatus("research_only").label).toBe("RESEARCH ONLY");
+    expect(classifyModelConfigStatus("research_shadow_candidate").label).toBe("SHADOW CANDIDATE");
+    expect(classifyModelConfigStatus("research_champion").label).toBe("RESEARCH CHAMPION");
+    expect(classifyPaperRuntimeStatus({ issued: 10, processed: 10, pending: 0, observed: 0 }).label).toBe("ACTIVE");
+    expect(classifyPaperRuntimeStatus({ issued: 11, processed: 10, pending: 1, observed: 0 }).label).toBe("PENDING");
+    expect(classifyPaperRuntimeStatus({ issued: 0, processed: 0, pending: 0, observed: 0 }).label).toBe("IDLE");
   });
   it("bounds current streak by missing periods", () => {
     expect(paperStatusData([row(1), row(2), row(4), row(5)], "model").streak).toBe("2 HIT");
@@ -89,5 +138,11 @@ describe("Frontend paper status evidence", () => {
       date: "",
     });
     expect(filtered.length).toBe(2);
+    const historicalOnly = filterPredictionHistory(
+      [row(1, true), { ...row(2, true), run_mode: "paper_rolling_exp" }, { ...row(3, true), run_mode: "paper_frozen" }],
+      {},
+      { modelId: "all", track: "historical", status: "all", date: "" },
+    );
+    expect(historicalOnly.map((r) => r.prediction.run_mode)).toEqual(["paper_frozen"]);
   });
 });
