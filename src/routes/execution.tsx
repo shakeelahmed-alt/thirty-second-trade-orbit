@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Play,
@@ -10,6 +10,7 @@ import {
   Save,
   ChevronLeft,
   ChevronRight,
+  Unplug,
 } from "lucide-react";
 import {
   Area,
@@ -43,6 +44,8 @@ import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { useAuth } from "@/hooks/use-auth";
 import { useResearchEvidence } from "@/components/research/use-research";
 import { usePaperExecution } from "@/components/research/use-paper-execution";
+import { ExecutionMonitor } from "@/components/research/execution-monitor";
+import { StatusBadge } from "@/components/research/status-badge";
 import {
   classifyPredictionStatus,
   MODEL_SHORT_NAMES,
@@ -52,6 +55,7 @@ import {
   controlSimulation,
   simulationSettingsSchema,
   virtualAccount,
+  withdrawVirtual,
   type Simulation,
 } from "@/lib/research/paper-execution";
 
@@ -83,15 +87,36 @@ const money = (n: number | null) =>
 
 function ExecutionPage() {
   const { user, loading } = useAuth();
-  const research = useResearchEvidence();
+  const [connected, setConnected] = useState(true);
+  const research = useResearchEvidence(connected);
   const { session, ready, storageError, transaction } = usePaperExecution(
     user?.id,
-    research.isError ? undefined : research.data,
+    research.isError || !connected ? undefined : research.data,
   );
   const [opening, setOpening] = useState("");
   const [stake, setStake] = useState("");
   const [winReturn, setWinReturn] = useState("");
   const [deduction, setDeduction] = useState("");
+  const [selectedModel, setSelectedModel] = useState("");
+  const [profitTarget, setProfitTarget] = useState("");
+  const [lossLimit, setLossLimit] = useState("");
+  const [duration, setDuration] = useState("");
+  const [withdrawal, setWithdrawal] = useState("");
+  useEffect(() => {
+    if (!ready) return;
+    const s = session.settings;
+    if (s) {
+      setOpening(String(s.opening));
+      setStake(String(s.stake));
+      setWinReturn(String(s.winReturn));
+      setDeduction(String(s.deduction));
+      setSelectedModel(s.modelId ?? "");
+      setProfitTarget(s.profitTarget === null ? "" : String(s.profitTarget));
+      setLossLimit(s.lossLimit === null ? "" : String(s.lossLimit));
+      setDuration(s.durationMinutes === null ? "" : String(s.durationMinutes));
+    }
+    setConnected(session.status !== "DISCONNECTED");
+  }, [ready, session.settings, session.status]);
   const [formError, setFormError] = useState<string | null>(null);
   const [model, setModel] = useState("all");
   const [status, setStatus] = useState("all");
@@ -126,11 +151,20 @@ function ExecutionPage() {
   }, [research.data, session.entries, model, status, execution, period, date]);
   const pages = Math.max(1, Math.ceil(ledger.length / 25)),
     current = Math.min(page, pages);
-  const changeStatus = (s: Simulation["status"]) =>
+  const changeStatus = (s: Simulation["status"]) => {
+    if (s === "ACTIVE") setConnected(true);
+    if (s === "DISCONNECTED") setConnected(false);
     void transaction((prev) => controlSimulation(prev, s, Date.now()));
+  };
   function saveSettings() {
-    if ([opening, stake, winReturn, deduction].some((v) => !v.trim())) {
-      setFormError("Enter all four assumptions explicitly, including zero deductions if intended.");
+    if (
+      [opening, stake, winReturn, deduction, selectedModel, profitTarget, lossLimit, duration].some(
+        (v) => !v.trim(),
+      )
+    ) {
+      setFormError(
+        "Enter a model, all financial assumptions, both limits and session duration explicitly.",
+      );
       return;
     }
     const result = simulationSettingsSchema.safeParse({
@@ -138,18 +172,35 @@ function ExecutionPage() {
       stake: Number(stake),
       winReturn: Number(winReturn),
       deduction: Number(deduction),
+      modelId: selectedModel,
+      profitTarget: Number(profitTarget),
+      lossLimit: Number(lossLimit),
+      durationMinutes: Number(duration),
     });
-    if (!result.success) {
+    if (!result.success || !research.data?.models.some((m) => m.model_id === selectedModel)) {
       setFormError(
-        "Opening funds, return and deductions must be non-negative; stake must be positive.",
+        "Choose an original model; stake, targets and duration must be positive, other amounts non-negative.",
       );
       return;
     }
     setFormError(null);
     void transaction((prev) =>
-      prev.entries.length || prev.status === "ACTIVE"
+      prev.status === "ACTIVE" || prev.status === "PAUSED"
         ? prev
-        : { ...prev, settings: result.data, error: null },
+        : {
+            ...prev,
+            settings:
+              prev.entries.length && prev.settings
+                ? {
+                    ...prev.settings,
+                    modelId: result.data.modelId,
+                    profitTarget: result.data.profitTarget,
+                    lossLimit: result.data.lossLimit,
+                    durationMinutes: result.data.durationMinutes,
+                  }
+                : result.data,
+            error: null,
+          },
     );
   }
   if (loading || !user || research.isPending)
@@ -183,22 +234,37 @@ function ExecutionPage() {
         </Badge>
       </header>
 
+      <ExecutionMonitor data={data} session={session} />
+
       <section className="desk-panel rounded-lg p-4" aria-label="Simulation controls">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">Execution Control</h2>
-          <Badge variant={session.status === "EMERGENCY_STOP" ? "destructive" : "outline"}>
-            {session.status.replaceAll("_", " ")}
-          </Badge>
+          <StatusBadge
+            label={session.status.replaceAll("_", " ")}
+            tone={
+              session.status === "ACTIVE"
+                ? "running"
+                : session.status === "PAUSED"
+                  ? "pending"
+                  : "miss"
+            }
+          />
         </div>
         <div className="my-4 flex flex-wrap gap-2">
           <Button
             onClick={() => changeStatus("ACTIVE")}
-            disabled={!ready || !configured || session.status === "ACTIVE" || research.isError}
+            disabled={
+              !ready ||
+              !configured?.modelId ||
+              session.status === "ACTIVE" ||
+              session.status === "PAUSED" ||
+              research.isError
+            }
           >
             <Play className="mr-1.5 h-4 w-4" />
             {session.status === "EMERGENCY_STOP"
               ? "Acknowledge & Restart Paper"
-              : "Start Paper Execution"}
+              : "START SIMULATION"}
           </Button>
           <Button
             variant="outline"
@@ -206,7 +272,15 @@ function ExecutionPage() {
             disabled={!ready || session.status !== "ACTIVE"}
           >
             <Pause className="mr-1.5 h-4 w-4" />
-            Pause Paper Execution
+            PAUSE
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => changeStatus("ACTIVE")}
+            disabled={!ready || session.status !== "PAUSED" || !configured?.modelId}
+          >
+            <Play className="mr-1.5 h-4 w-4" />
+            RESUME
           </Button>
           <Button
             variant="outline"
@@ -214,7 +288,7 @@ function ExecutionPage() {
             disabled={!ready || session.status === "EMERGENCY_STOP" || session.status === "STOPPED"}
           >
             <Square className="mr-1.5 h-4 w-4" />
-            Stop Paper Execution
+            STOP
           </Button>
           <Button
             variant="destructive"
@@ -222,7 +296,15 @@ function ExecutionPage() {
             disabled={!ready || session.status === "EMERGENCY_STOP"}
           >
             <OctagonX className="mr-1.5 h-4 w-4" />
-            Emergency Stop
+            EMERGENCY STOP
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => changeStatus("DISCONNECTED")}
+            disabled={!ready || session.status === "DISCONNECTED"}
+          >
+            <Unplug className="mr-1.5 h-4 w-4" />
+            DISCONNECT
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -230,6 +312,9 @@ function ExecutionPage() {
           Pause/Stop block new entries; existing entries can settle. Emergency Stop freezes both.
           Reopening pauses admission. Cloud outcome collection and paper evaluation continue
           independently.
+        </p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Stop reason: {session.stopReason ?? "None"}
         </p>
         <div
           role="status"
@@ -285,11 +370,33 @@ function ExecutionPage() {
             </p>
           )}
           <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 space-y-1">
+              <Label>Simulation model</Label>
+              <Select
+                value={selectedModel}
+                onValueChange={setSelectedModel}
+                disabled={!ready || session.status === "ACTIVE" || session.status === "PAUSED"}
+              >
+                <SelectTrigger aria-label="Selected simulation model">
+                  <SelectValue placeholder="Choose an original model" />
+                </SelectTrigger>
+                <SelectContent>
+                  {data.models.map((m) => (
+                    <SelectItem key={m.model_id} value={m.model_id}>
+                      {MODEL_SHORT_NAMES[m.model_id] ?? m.display_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             {[
               ["Virtual opening balance (VU)", opening, setOpening],
               ["Simulated stake (VU)", stake, setStake],
               ["Total win return (× stake)", winReturn, setWinReturn],
               ["Deduction per execution (VU)", deduction, setDeduction],
+              ["Profit target (VU)", profitTarget, setProfitTarget],
+              ["Maximum loss (VU)", lossLimit, setLossLimit],
+              ["Session duration (minutes)", duration, setDuration],
             ].map(([label, value, setter], i) => (
               <div key={String(label)} className="space-y-1">
                 <Label htmlFor={`virtual-${i}`} className="text-xs">
@@ -301,7 +408,12 @@ function ExecutionPage() {
                   min="0"
                   step="any"
                   value={String(value)}
-                  disabled={!ready || session.entries.length > 0 || session.status === "ACTIVE"}
+                  disabled={
+                    !ready ||
+                    session.status === "ACTIVE" ||
+                    session.status === "PAUSED" ||
+                    (i < 4 && session.entries.length > 0)
+                  }
                   onChange={(e) => {
                     if (typeof setter === "function") setter(e.target.value);
                   }}
@@ -313,14 +425,15 @@ function ExecutionPage() {
             className="mt-3"
             variant="outline"
             onClick={saveSettings}
-            disabled={!ready || session.entries.length > 0 || session.status === "ACTIVE"}
+            disabled={!ready || session.status === "ACTIVE" || session.status === "PAUSED"}
           >
             <Save className="mr-1.5 h-4 w-4" />
             Save Virtual Assumptions
           </Button>
           <p className="mt-2 text-[11px] text-muted-foreground">
-            Assumptions lock after the first simulated execution. Outcomes already known are
-            observed only, never retrospectively traded.
+            Financial assumptions lock after the first execution; model and session limits can
+            change while stopped. Outcomes already known are observed only, never retrospectively
+            traded.
           </p>
         </div>
         <div className="desk-panel min-w-0 rounded-lg p-4">
@@ -357,6 +470,71 @@ function ExecutionPage() {
               </div>
             )}
           </div>
+        </div>
+      </section>
+
+      <section className="desk-panel rounded-lg p-4" aria-label="Virtual withdrawals">
+        <h2 className="font-semibold">Virtual Withdrawal</h2>
+        <p className="mt-2 text-sm">
+          Available virtual balance: {configured ? money(account.available) : "N/A"}
+        </p>
+        <div className="my-3 flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <Label htmlFor="virtual-withdrawal">Withdrawal amount (VU)</Label>
+            <Input
+              id="virtual-withdrawal"
+              type="number"
+              min="0"
+              step="0.01"
+              value={withdrawal}
+              onChange={(e) => setWithdrawal(e.target.value)}
+            />
+          </div>
+          <Button
+            variant="outline"
+            disabled={!ready || session.status !== "STOPPED" || !configured}
+            onClick={() => {
+              const id = crypto.randomUUID();
+              void transaction((s) => withdrawVirtual(s, Number(withdrawal), Date.now(), id));
+            }}
+          >
+            Withdraw Virtual Funds
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Simulation must be STOPPED. Pending stakes remain reserved. This only reduces virtual
+          funds; actual withdrawals require manual authorization on the official platform.
+        </p>
+        <div className="mt-3 max-h-52 overflow-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Time (PKT)</TableHead>
+                <TableHead>Virtual Amount</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {[...session.withdrawals].reverse().map((w) => (
+                <TableRow key={w.id}>
+                  <TableCell className="whitespace-nowrap text-xs">
+                    {formatPkt(w.time, true)}
+                  </TableCell>
+                  <TableCell>{money(w.amount)}</TableCell>
+                  <TableCell>
+                    <StatusBadge label="VIRTUAL COMPLETED" tone="running" />
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!session.withdrawals.length && (
+                <TableRow>
+                  <TableCell colSpan={3} className="text-xs text-muted-foreground">
+                    No virtual withdrawals.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
         </div>
       </section>
 
@@ -492,9 +670,18 @@ function ExecutionPage() {
                     {actual.actualNumber !== null ? ` (${actual.actualNumber})` : ""}
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">
-                      {actual.status === "PREDICTED" ? "PENDING" : actual.status}
-                    </Badge>
+                    <StatusBadge
+                      label={actual.status === "PREDICTED" ? "PENDING" : actual.status}
+                      tone={
+                        actual.status === "HIT"
+                          ? "running"
+                          : actual.status === "MISS"
+                            ? "miss"
+                            : actual.status === "PREDICTED" || actual.status === "PENDING"
+                              ? "pending"
+                              : actual.tone
+                      }
+                    />
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {entry ? money(entry.stake) : "—"}

@@ -7,6 +7,10 @@ export const simulationSettingsSchema = z.object({
   stake: z.number().finite().positive(),
   winReturn: z.number().finite().nonnegative(),
   deduction: z.number().finite().nonnegative(),
+  modelId: z.string().nullable().default(null),
+  profitTarget: z.number().finite().positive().nullable().default(null),
+  lossLimit: z.number().finite().positive().nullable().default(null),
+  durationMinutes: z.number().finite().positive().nullable().default(null),
 });
 export type SimulationSettings = z.infer<typeof simulationSettingsSchema>;
 const executionSchema = z.object({
@@ -25,11 +29,23 @@ const executionSchema = z.object({
 });
 export const simulationSchema = z.object({
   version: z.literal(1),
-  status: z.enum(["STOPPED", "ACTIVE", "PAUSED", "EMERGENCY_STOP"]),
+  status: z.enum(["STOPPED", "ACTIVE", "PAUSED", "EMERGENCY_STOP", "DISCONNECTED"]),
   settings: simulationSettingsSchema.nullable(),
   entries: z.array(executionSchema),
   started: z.string().nullable(),
   error: z.string().nullable(),
+  stopReason: z.string().nullable().default(null),
+  admissionSince: z.string().nullable().default(null),
+  withdrawals: z
+    .array(
+      z.object({
+        id: z.string(),
+        time: z.string(),
+        amount: z.number().finite().positive(),
+        status: z.literal("VIRTUAL_COMPLETED"),
+      }),
+    )
+    .default([]),
 });
 export type Simulation = z.infer<typeof simulationSchema>;
 export type VirtualExecution = z.infer<typeof executionSchema>;
@@ -40,7 +56,29 @@ export const emptySimulation = (): Simulation => ({
   entries: [],
   started: null,
   error: null,
+  stopReason: null,
+  admissionSince: null,
+  withdrawals: [],
 });
+
+export function executionSynchronization(
+  now: number,
+  lastPeriod: string | null,
+  predictionPeriod: string | null,
+) {
+  const day = new Date(now).toISOString().slice(0, 10).replaceAll("-", "");
+  const seq = Math.floor((now % 86400000) / 30000) + 1;
+  const currentPeriod = `${day}10005${String(seq).padStart(4, "0")}`;
+  const last = lastPeriod ? parseWinGoPeriod(lastPeriod) : null;
+  const lag = last ? now - last.endTimeMs : null;
+  return {
+    currentPeriod,
+    countdown: Math.ceil((30000 - (now % 30000)) / 1000),
+    connection:
+      lag === null ? "UNKNOWN" : lag < 0 ? "INVALID" : lag > 120000 ? "STALE" : "CONNECTED",
+    mismatch: predictionPeriod !== null && predictionPeriod !== currentPeriod,
+  };
+}
 
 // Total return includes the returned stake. Deductions apply to every settled execution.
 export function profitFor(hit: boolean, settings: SimulationSettings): number {
@@ -56,25 +94,31 @@ export function virtualAccount(s: Simulation) {
     peak = balance,
     drawdown = 0;
   const history = [{ time: s.started, balance }];
-  for (const e of [...s.entries]
-    .filter((e) => e.profit !== null)
-    .sort(
-      (a, b) => (a.settled ?? "").localeCompare(b.settled ?? "") || a.key.localeCompare(b.key),
-    )) {
-    balance = Math.round((balance + (e.profit ?? 0)) * 100) / 100;
-    peak = Math.max(peak, balance);
-    drawdown = Math.max(drawdown, peak - balance);
-    history.push({ time: e.settled, balance });
+  const events = [
+    ...s.entries
+      .filter((e) => e.profit !== null)
+      .map((e) => ({ time: e.settled, delta: e.profit ?? 0, key: e.key, trade: true })),
+    ...s.withdrawals.map((w) => ({ time: w.time, delta: -w.amount, key: w.id, trade: false })),
+  ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "") || a.key.localeCompare(b.key));
+  let tradingBalance = balance;
+  for (const e of events) {
+    balance = Math.round((balance + e.delta) * 100) / 100;
+    if (e.trade) tradingBalance = Math.round((tradingBalance + e.delta) * 100) / 100;
+    peak = Math.max(peak, tradingBalance);
+    drawdown = Math.max(drawdown, peak - tradingBalance);
+    history.push({ time: e.time, balance });
   }
+  const withdrawn = s.withdrawals.reduce((n, w) => n + w.amount, 0);
   const reserved = s.entries
     .filter((e) => e.status === "PENDING")
     .reduce((n, e) => n + e.stake + (s.settings?.deduction ?? 0), 0);
   return {
     opening,
     balance: opening === null ? null : balance,
-    profit: opening === null ? null : balance - opening,
+    profit: opening === null ? null : balance + withdrawn - opening,
     drawdown: opening === null ? null : Math.round(drawdown * 100) / 100,
     available: balance - reserved,
+    withdrawn,
     history,
     wins: s.entries.filter((e) => e.status === "HIT").length,
     losses: s.entries.filter((e) => e.status === "MISS").length,
@@ -91,7 +135,46 @@ export function controlSimulation(
   return {
     ...s,
     status,
-    started: status === "ACTIVE" ? new Date(now).toISOString() : s.started,
+    started: status === "ACTIVE" && s.status !== "PAUSED" ? new Date(now).toISOString() : s.started,
+    admissionSince: status === "ACTIVE" ? new Date(now).toISOString() : s.admissionSince,
+    stopReason:
+      status === "ACTIVE"
+        ? null
+        : status === "DISCONNECTED"
+          ? "Virtual desk disconnected"
+          : status === "EMERGENCY_STOP"
+            ? "Operator emergency stop"
+            : `Operator ${status.toLowerCase()}`,
+    error: null,
+  };
+}
+
+export function withdrawVirtual(
+  s: Simulation,
+  amount: number,
+  now: number,
+  id: string,
+): Simulation {
+  if (s.status !== "STOPPED" || !s.settings)
+    return { ...s, error: "Stop simulation before virtual withdrawal." };
+  if (
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    Math.abs(Math.round(amount * 100) - amount * 100) > 1e-8 ||
+    amount > virtualAccount(s).available
+  )
+    return {
+      ...s,
+      error:
+        "Withdrawal must be positive, within available virtual funds, and at most two decimals.",
+    };
+  if (s.withdrawals.some((w) => w.id === id)) return s;
+  return {
+    ...s,
+    withdrawals: [
+      ...s.withdrawals,
+      { id, amount, time: new Date(now).toISOString(), status: "VIRTUAL_COMPLETED" },
+    ],
     error: null,
   };
 }
@@ -102,7 +185,7 @@ export function advanceSimulation(
   models: string[],
   now: number,
 ): Simulation {
-  if (s.status === "EMERGENCY_STOP" || !s.settings) return s;
+  if (s.status === "EMERGENCY_STOP" || s.status === "DISCONNECTED" || !s.settings) return s;
   const settings = s.settings;
   const byId = new Map(records.map((p) => [p.id, p]));
   const nowIso = new Date(now).toISOString();
@@ -145,6 +228,18 @@ export function advanceSimulation(
     };
   });
   if (s.status !== "ACTIVE") return { ...s, entries, error };
+  const account = virtualAccount({ ...s, entries });
+  const stopReason =
+    settings.profitTarget !== null && (account.profit ?? 0) >= settings.profitTarget
+      ? "Profit target reached"
+      : settings.lossLimit !== null && (account.profit ?? 0) <= -settings.lossLimit
+        ? "Maximum loss reached"
+        : settings.durationMinutes !== null &&
+            s.started &&
+            now - Date.parse(s.started) >= settings.durationMinutes * 60000
+          ? "Session duration reached"
+          : null;
+  if (stopReason) return { ...s, entries, status: "STOPPED", stopReason, error };
   const seen = new Set(entries.map((e) => e.key));
   const candidates = [...records].sort(
     (a, b) => a.issued_at_utc.localeCompare(b.issued_at_utc) || a.id.localeCompare(b.id),
@@ -156,6 +251,7 @@ export function advanceSimulation(
     if (candidateKeys.has(key)) continue;
     candidateKeys.add(key);
     if (p.run_mode !== "paper_auto" || seen.has(key) || !models.includes(p.model_id)) continue;
+    if (settings.modelId && p.model_id !== settings.modelId) continue;
     const period = parseWinGoPeriod(p.period_number),
       through = p.data_through_period ? parseWinGoPeriod(p.data_through_period) : null;
     const issued = Date.parse(p.issued_at_utc);
@@ -167,7 +263,7 @@ export function advanceSimulation(
       issued < period.startTimeMs ||
       issued >= period.endTimeMs ||
       issued > now ||
-      issued < Date.parse(s.started ?? nowIso) ||
+      issued < Date.parse(s.admissionSince ?? s.started ?? nowIso) ||
       now >= period.endTimeMs ||
       p.resolved_at_utc ||
       p.actual_number != null ||

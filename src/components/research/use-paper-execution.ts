@@ -44,7 +44,11 @@ export function usePaperExecution(userId: string | undefined, data: ResearchData
     setSession(emptySimulation());
     if (!key) return;
     // A fresh page never silently resumes execution.
-    void transaction((s) => (s.status === "ACTIVE" ? { ...s, status: "PAUSED" } : s));
+    void transaction((s) =>
+      s.status === "ACTIVE"
+        ? { ...s, status: "PAUSED", stopReason: "Page reopened; admission paused" }
+        : s,
+    );
   }, [key, transaction]);
   useEffect(() => {
     if (!data || !ready) return;

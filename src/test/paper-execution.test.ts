@@ -6,6 +6,8 @@ import {
   profitFor,
   simulationSchema,
   virtualAccount,
+  withdrawVirtual,
+  executionSynchronization,
   type Simulation,
 } from "@/lib/research/paper-execution";
 import type { PredictionEvidence } from "@/lib/research/metrics";
@@ -13,7 +15,16 @@ import type { PredictionEvidence } from "@/lib/research/metrics";
 const model = "wingo_30s_size_v1";
 const start = Date.parse("2026-11-26T00:00:30Z");
 // Explicit test scenario only, not application defaults or provider rates.
-const settings = { opening: 100, stake: 10, winReturn: 1.8, deduction: 1 };
+const settings = {
+  opening: 100,
+  stake: 10,
+  winReturn: 1.8,
+  deduction: 1,
+  modelId: null,
+  profitTarget: null,
+  lossLimit: null,
+  durationMinutes: null,
+};
 const session = (): Simulation => ({
   ...emptySimulation(),
   status: "ACTIVE",
@@ -51,6 +62,88 @@ const resolve = (s: Simulation, hit: boolean) =>
   );
 
 describe("isolated virtual paper execution", () => {
+  it("executes only the selected original model", () => {
+    const s = { ...session(), settings: { ...settings, modelId: model } };
+    expect(
+      advanceSimulation(
+        s,
+        [prediction(), prediction({ id: "other", model_id: "wingo_30s_size_v2" })],
+        [model, "wingo_30s_size_v2"],
+        start + 2000,
+      ).entries.map((e) => e.model),
+    ).toEqual([model]);
+  });
+  it("stops at profit target without admitting another prediction", () => {
+    const pending = advanceSimulation(
+      { ...session(), settings: { ...settings, profitTarget: 7 } },
+      [prediction()],
+      [model],
+      start + 2000,
+    );
+    const result = resolve(pending, true);
+    expect(result.status).toBe("STOPPED");
+    expect(result.stopReason).toBe("Profit target reached");
+  });
+  it("stops at maximum simulated loss", () => {
+    const pending = advanceSimulation(
+      { ...session(), settings: { ...settings, lossLimit: 11 } },
+      [prediction()],
+      [model],
+      start + 2000,
+    );
+    expect(resolve(pending, false).stopReason).toBe("Maximum loss reached");
+  });
+  it("stops at the configured duration, including paused wall time", () => {
+    const original = { ...session(), settings: { ...settings, durationMinutes: 1 } };
+    const resumed = controlSimulation(
+      controlSimulation(original, "PAUSED", start + 5000),
+      "ACTIVE",
+      start + 55000,
+    );
+    expect(resumed.started).toBe(original.started);
+    expect(advanceSimulation(resumed, [], [model], start + 60000).stopReason).toBe(
+      "Session duration reached",
+    );
+  });
+  it("Disconnect freezes simulation and reports the reason", () => {
+    const disconnected = controlSimulation(session(), "DISCONNECTED", start);
+    expect(advanceSimulation(disconnected, [prediction()], [model], start + 2000)).toEqual(
+      disconnected,
+    );
+    expect(disconnected.stopReason).toBe("Virtual desk disconnected");
+  });
+  it("only permits withdrawals while STOPPED and rejects overspending", () => {
+    expect(withdrawVirtual(session(), 5, start, "w1").withdrawals).toHaveLength(0);
+    const stopped = controlSimulation(session(), "STOPPED", start);
+    expect(withdrawVirtual(stopped, 101, start, "w1").withdrawals).toHaveLength(0);
+    const withdrawn = withdrawVirtual(stopped, 25, start, "w1");
+    expect(virtualAccount(withdrawn).balance).toBe(75);
+    expect(virtualAccount(withdrawn).profit).toBe(0);
+    expect(virtualAccount(withdrawn).drawdown).toBe(0);
+    expect(virtualAccount(withdrawn).history.at(-1)?.balance).toBe(75);
+    expect(withdrawVirtual(withdrawn, 25, start, "w1").withdrawals).toHaveLength(1);
+  });
+  it("virtual withdrawal cannot consume pending reserved stakes", () => {
+    const pending = controlSimulation(
+      advanceSimulation(session(), [prediction()], [model], start + 2000),
+      "STOPPED",
+      start + 3000,
+    );
+    expect(withdrawVirtual(pending, 90, start + 4000, "w").withdrawals).toHaveLength(0);
+  });
+  it("derives current period and countdown while detecting mismatches and stale collection", () => {
+    const sync = executionSynchronization(start + 1000, "20261126100050001", "20261126100050002");
+    expect(sync.currentPeriod).toBe("20261126100050002");
+    expect(sync.countdown).toBe(29);
+    expect(sync.mismatch).toBe(false);
+    expect(sync.connection).toBe("CONNECTED");
+    expect(
+      executionSynchronization(start + 150000, "20261126100050001", "20261126100050002").connection,
+    ).toBe("STALE");
+    expect(
+      executionSynchronization(start + 31000, "20261126100050001", "20261126100050002").mismatch,
+    ).toBe(true);
+  });
   it("does not assume opening funds, payouts or deductions", () => {
     expect(virtualAccount(emptySimulation()).balance).toBeNull();
     expect(controlSimulation(emptySimulation(), "ACTIVE", start).status).toBe("STOPPED");

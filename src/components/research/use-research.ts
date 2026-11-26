@@ -2,15 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getResearchEvidence } from "@/functions/research.functions";
 import { useAuth } from "@/hooks/use-auth";
-export function useResearchEvidence() {
+export function useResearchEvidence(enabled = true) {
   const { user } = useAuth();
   const read = useServerFn(getResearchEvidence);
   return useQuery({
     queryKey: ["research-evidence", user?.id],
     queryFn: () => read(),
-    enabled: Boolean(user),
+    enabled: Boolean(user) && enabled,
     staleTime: 30000,
-    refetchInterval: 30000,
+    refetchInterval: enabled ? 30000 : false,
   });
 }
 export type ResearchData = Awaited<ReturnType<typeof getResearchEvidence>>;

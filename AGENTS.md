@@ -32,6 +32,7 @@ use the editor.
 ## Project architecture
 
 - Keep virtual execution sessions isolated in user-keyed browser storage under Web Locks; admit only fresh pre-outcome paper_auto records, pause on page reopen, and never write simulation actions to preserved research or wagering tables.
+- Keep virtual risk stops, model selection and stopped-only withdrawals in the existing simulation state; derive countdown from a labeled local UTC clock and collection health from recorded outcomes, not a betting-page connection.
 
 - Keep `createServerFn` modules under `src/functions/` (never `src/server/`) because TanStack Start's import-protection plugin blocks `**/server/**` in client RPC bundles.
 - Keep WinGo 30s prediction engines, walk-forward math, stop-gates, and AR-Lottery MD5 signing pure and Worker-compatible under `src/lib/models/`, with trained model lookup states persisted in Lovable Cloud `model_configs.state_json`.
