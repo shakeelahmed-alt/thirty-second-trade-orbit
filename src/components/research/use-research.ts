@@ -10,6 +10,7 @@ export function useResearchEvidence() {
     queryFn: () => read(),
     enabled: Boolean(user),
     staleTime: 30000,
+    refetchInterval: 30000,
   });
 }
 export type ResearchData = Awaited<ReturnType<typeof getResearchEvidence>>;

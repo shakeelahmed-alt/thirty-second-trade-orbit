@@ -16,6 +16,7 @@ import { Route as DrawsRouteImport } from './routes/draws'
 import { Route as ExecutionRouteImport } from './routes/execution'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as ModelsRouteImport } from './routes/models'
+import { Route as PredictionsRouteImport } from './routes/predictions'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RunsRouteImport } from './routes/runs'
 import { Route as StreaksRouteImport } from './routes/streaks'
@@ -56,6 +57,11 @@ const ModelsRoute = ModelsRouteImport.update({
   path: '/models',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PredictionsRoute = PredictionsRouteImport.update({
+  id: '/predictions',
+  path: '/predictions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReportsRoute = ReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
@@ -85,6 +91,7 @@ export interface FileRoutesByFullPath {
   '/execution': typeof ExecutionRoute
   '/health': typeof HealthRoute
   '/models': typeof ModelsRoute
+  '/predictions': typeof PredictionsRoute
   '/reports': typeof ReportsRoute
   '/runs': typeof RunsRoute
   '/streaks': typeof StreaksRoute
@@ -98,6 +105,7 @@ export interface FileRoutesByTo {
   '/execution': typeof ExecutionRoute
   '/health': typeof HealthRoute
   '/models': typeof ModelsRoute
+  '/predictions': typeof PredictionsRoute
   '/reports': typeof ReportsRoute
   '/runs': typeof RunsRoute
   '/streaks': typeof StreaksRoute
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   '/execution': typeof ExecutionRoute
   '/health': typeof HealthRoute
   '/models': typeof ModelsRoute
+  '/predictions': typeof PredictionsRoute
   '/reports': typeof ReportsRoute
   '/runs': typeof RunsRoute
   '/streaks': typeof StreaksRoute
@@ -127,6 +136,7 @@ export interface FileRouteTypes {
     | '/execution'
     | '/health'
     | '/models'
+    | '/predictions'
     | '/reports'
     | '/runs'
     | '/streaks'
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
     | '/execution'
     | '/health'
     | '/models'
+    | '/predictions'
     | '/reports'
     | '/runs'
     | '/streaks'
@@ -153,6 +164,7 @@ export interface FileRouteTypes {
     | '/execution'
     | '/health'
     | '/models'
+    | '/predictions'
     | '/reports'
     | '/runs'
     | '/streaks'
@@ -167,6 +179,7 @@ export interface RootRouteChildren {
   ExecutionRoute: typeof ExecutionRoute
   HealthRoute: typeof HealthRoute
   ModelsRoute: typeof ModelsRoute
+  PredictionsRoute: typeof PredictionsRoute
   ReportsRoute: typeof ReportsRoute
   RunsRoute: typeof RunsRoute
   StreaksRoute: typeof StreaksRoute
@@ -224,6 +237,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ModelsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/predictions': {
+      id: '/predictions'
+      path: '/predictions'
+      fullPath: '/predictions'
+      preLoaderRoute: typeof PredictionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reports': {
       id: '/reports'
       path: '/reports'
@@ -263,6 +283,7 @@ const rootRouteChildren: RootRouteChildren = {
   ExecutionRoute: ExecutionRoute,
   HealthRoute: HealthRoute,
   ModelsRoute: ModelsRoute,
+  PredictionsRoute: PredictionsRoute,
   ReportsRoute: ReportsRoute,
   RunsRoute: RunsRoute,
   StreaksRoute: StreaksRoute,

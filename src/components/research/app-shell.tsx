@@ -3,18 +3,19 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
   BarChart3,
+  Cloud,
   Cpu,
   Database,
   FlaskConical,
   LayoutDashboard,
   LogOut,
+  Radio,
   ShieldCheck,
+  Target,
   TrendingUp,
   Archive,
-  Clock3,
   Check,
   ChevronDown,
-  LockKeyhole,
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -41,18 +42,38 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/use-auth";
-import { formatPkt } from "@/lib/research/metrics";
+import { PKT_ZONE } from "@/lib/research/metrics";
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/models", label: "Model Performance", icon: Cpu },
-  { to: "/reports", label: "Accuracy Reports", icon: BarChart3 },
-  { to: "/streaks", label: "Streak Analysis", icon: TrendingUp },
+  { to: "/draws", label: "Live Draws", icon: Radio },
+  { to: "/predictions", label: "Predictions", icon: Target },
+  { to: "/models", label: "Model Status", icon: Cpu },
   { to: "/runs", label: "Paper Simulation", icon: FlaskConical },
-  { to: "/draws", label: "Live Results & Ledger", icon: Database },
-  { to: "/datasets", label: "Historical Datasets", icon: Archive },
-  { to: "/health", label: "System Health & Usage", icon: Activity },
-  { to: "/execution", label: "Execution Audit", icon: ShieldCheck },
+  { to: "/execution", label: "Real Bet", icon: ShieldCheck },
+  { to: "/reports", label: "Reports", icon: BarChart3 },
+  { to: "/streaks", label: "Streaks", icon: TrendingUp },
+  { to: "/datasets", label: "Datasets", icon: Archive },
+  { to: "/health", label: "System Health", icon: Activity },
 ] as const;
+function formatHeaderPkt(iso: string | null) {
+  if (!iso) return { time: "PKT --:--:--", date: "Asia/Karachi" };
+  const d = new Date(iso);
+  const time = new Intl.DateTimeFormat("en-US", {
+    timeZone: PKT_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  }).format(d);
+  const date = new Intl.DateTimeFormat("en-GB", {
+    timeZone: PKT_ZONE,
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(d);
+  return { time: `PKT ${time}`, date };
+}
 function Navigation() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { setOpenMobile } = useSidebar();
@@ -87,18 +108,17 @@ function Navigation() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border p-3">
-        <div className="mb-2 rounded-lg border border-sidebar-border bg-accent/40 p-3 text-xs group-data-[collapsible=icon]:hidden">
-          <p className="mb-3 flex items-center gap-2 font-semibold text-primary">
+        <div className="desk-panel-green mb-2 rounded-lg p-3 text-xs group-data-[collapsible=icon]:hidden">
+          <p className="mb-2 flex items-center gap-2 font-semibold text-status-running">
             <FlaskConical className="h-4 w-4" />
             Research Only
           </p>
-          {[
-            "Analysis & paper simulation",
-            "No real-money betting",
-            "Automated paper evaluation",
-          ].map((label) => (
-            <p key={label} className="mt-2 flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 shrink-0 text-signal-big" />
+          <p className="mb-2 text-[11px] leading-snug text-muted-foreground">
+            Real-money betting is permanently disabled in research mode.
+          </p>
+          {["Automated paper_auto", "Original models preserved"].map((label) => (
+            <p key={label} className="mt-1.5 flex items-center gap-1.5 text-[11px]">
+              <Check className="h-3 w-3 shrink-0 text-status-running" />
               {label}
             </p>
           ))}
@@ -129,13 +149,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     const id = setInterval(() => setClock(new Date().toISOString()), 1000);
     return () => clearInterval(id);
   }, []);
+  const pkt = formatHeaderPkt(clock);
   return (
-    <SidebarProvider className="flex-col">
-      <header className="sticky top-0 z-20 flex h-16 w-full shrink-0 items-center justify-between gap-2 border-b border-border bg-card/95 px-3 backdrop-blur-sm sm:px-6">
+    <SidebarProvider
+      className="flex-col"
+      style={{ "--sidebar-width": "13.25rem" } as React.CSSProperties}
+    >
+      <header className="sticky top-0 z-20 flex h-16 w-full shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar/95 px-3 backdrop-blur-sm sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <SidebarTrigger />
           <Link to="/" className="flex min-w-0 items-center gap-3">
-            <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground sm:flex">
+            <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary ring-1 ring-primary/40 sm:flex">
               <BarChart3 className="h-6 w-6" />
             </span>
             <span className="min-w-0">
@@ -143,21 +167,28 @@ export function AppShell({ children }: { children: ReactNode }) {
                 WinGo Quant Desk
               </strong>
               <span className="block text-[10px] text-muted-foreground sm:text-xs">
-                WinGo 30s · Research Mode
+                WinGo 30s • Big/Small Research &amp; Paper Eval
               </span>
             </span>
           </Link>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-          <span className="flex items-center gap-1.5 rounded-full border border-destructive/20 bg-destructive/10 px-2 py-1.5 text-[10px] font-semibold text-destructive sm:px-3 sm:text-xs">
-            <LockKeyhole className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Real-Money:</span> DISABLED
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <span className="hidden items-center gap-1.5 rounded-full border border-status-running/40 bg-status-running/10 px-3 py-1 text-xs font-medium text-status-running lg:flex">
+            <span className="h-2 w-2 rounded-full bg-status-running" aria-hidden="true" />
+            Live Research Active
           </span>
-          <Button asChild variant="ghost" size="icon" title="System health">
-            <Link to="/health" aria-label="System health">
-              <Activity className="h-4 w-4" />
-            </Link>
-          </Button>
+          <div className="hidden text-right font-mono leading-tight md:block">
+            <p className="text-xs font-semibold text-foreground">{pkt.time}</p>
+            <p className="text-[10px] text-muted-foreground">{pkt.date}</p>
+          </div>
+          <Link
+            to="/health"
+            className="hidden items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-medium text-primary sm:flex"
+            title="System Health & Usage"
+          >
+            <Cloud className="h-3.5 w-3.5" />
+            Cloud: Running
+          </Link>
           {user ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -186,20 +217,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1">
         <Navigation />
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 text-xs text-muted-foreground sm:px-7">
-            <span className="flex items-center gap-2">
-              <LayoutDashboard className="h-3.5 w-3.5" />
-              Workspace <span>/</span>
-              <span className="text-foreground">
-                {nav.find((n) => n.to === pathname)?.label ?? "Operator Access"}
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2 text-xs text-muted-foreground md:hidden">
+            <span className="flex items-center gap-1.5 font-medium text-foreground">
+              <Database className="h-3.5 w-3.5 text-primary" />
+              {nav.find((n) => n.to === pathname)?.label ?? "Operator Access"}
             </span>
-            <span className="flex items-center gap-2 font-mono text-[10px]">
-              <Clock3 className="h-3 w-3" />
-              {formatPkt(clock)}
-            </span>
+            <span className="font-mono text-[10px]">{pkt.time}</span>
           </div>
-          <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-7">{children}</main>
+          <main className="mx-auto w-full max-w-[1680px] flex-1 p-3 sm:p-5">{children}</main>
           <footer className="flex flex-wrap justify-between gap-2 border-t border-border px-7 py-4 text-[10px] text-muted-foreground">
             <span>WinGo Quant Desk · Historical research, not investment advice</span>
             <span>PKT (UTC+05:00) · UTC preserved internally</span>

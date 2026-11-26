@@ -50,6 +50,10 @@ export interface PredictionEvidence {
   hit: boolean | null;
   abstained: boolean;
   resolved_at_utc: string | null;
+  predicted_size?: string | null;
+  candidate_size?: string | null;
+  actual_number?: number | null;
+  actual_size?: string | null;
 }
 export function eligiblePrediction(p: PredictionEvidence): boolean {
   const period = parseWinGoPeriod(p.period_number);

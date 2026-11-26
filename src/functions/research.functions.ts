@@ -23,6 +23,8 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       scheduledDay,
       scheduledMonth,
       scheduledTotal,
+      accounts,
+      executionsCount,
     ] = await Promise.all([
       sb
         .from("model_configs")
@@ -58,6 +60,12 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
         .from("data_ingestion_logs")
         .select("id", { count: "exact", head: true })
         .eq("trigger_source", "scheduled_tick"),
+      sb
+        .from("betting_accounts")
+        .select("account_id,label,model_id,game_code,dry_run,live,is_demo")
+        .order("created_at", { ascending: false })
+        .limit(10),
+      sb.from("bet_executions").select("id", { count: "exact", head: true }),
     ]);
     for (const res of [
       models,
@@ -69,6 +77,8 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       scheduledDay,
       scheduledMonth,
       scheduledTotal,
+      accounts,
+      executionsCount,
     ])
       if (res.error) throw new Error(res.error.message);
     const predictions: PredictionEvidence[] = [];
@@ -78,7 +88,7 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       let q = sb
         .from("predictions")
         .select(
-          "id,model_id,run_mode,period_number,issued_at_utc,data_through_period,hit,abstained,resolved_at_utc",
+          "id,model_id,run_mode,period_number,issued_at_utc,data_through_period,predicted_size,candidate_size,actual_number,actual_size,hit,abstained,resolved_at_utc",
         )
         .order("id")
         .limit(1000);
@@ -92,6 +102,30 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       if (!tail) break;
       cursor = tail.id;
     }
+    // Match predictions lacking stored actual outcomes against persisted draws by period_number.
+    const missingActualPeriods = [
+      ...new Set(predictions.filter((p) => !p.actual_size).map((p) => p.period_number)),
+    ];
+    const matchedDraws: Record<
+      string,
+      { result_number: number; size: string; color: string; drawn_at: string | null }
+    > = {};
+    for (let i = 0; i < missingActualPeriods.length; i += 200) {
+      const batch = missingActualPeriods.slice(i, i + 200);
+      const drawPage = await sb
+        .from("draws")
+        .select("period_number,result_number,size,color,drawn_at")
+        .in("period_number", batch);
+      if (drawPage.error) throw new Error(drawPage.error.message);
+      for (const d of drawPage.data ?? []) {
+        matchedDraws[d.period_number] = {
+          result_number: d.result_number,
+          size: d.size,
+          color: d.color,
+          drawn_at: d.drawn_at,
+        };
+      }
+    }
     return {
       authorized: true as const,
       models: (models.data ?? []).map((m) => ({
@@ -100,7 +134,12 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       })),
       reports: reports.data ?? [],
       predictions,
+      matchedDraws,
       totalPredictions: count.count ?? 0,
+      basantStatus: {
+        accounts: accounts.data ?? [],
+        executionCount: executionsCount.count ?? 0,
+      },
       recentIngestionLogs: logs.data ?? [],
       scheduledDay: scheduledDay.count ?? 0,
       scheduledMonth: scheduledMonth.count ?? 0,
