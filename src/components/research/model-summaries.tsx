@@ -4,6 +4,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatPct } from "@/components/signal-badges";
 import { formatPkt } from "@/lib/research/metrics";
+import { paperStatusData } from "./model-status-data";
+import { StatusBadge, statusToneClass } from "./status-badge";
 import type { ResearchData } from "./use-research";
 const names: Record<string, string> = {
   bayesian_mixture: "Bayesian Order Mixture",
@@ -13,66 +15,49 @@ const names: Record<string, string> = {
   markov_v1: "Markov v1",
   markov_v2: "Markov v2 Calibrated",
 };
-export function ModelSummaries({ models }: { models: ResearchData["models"] }) {
+export function ModelSummaries({ models, predictions = [] }: { models: ResearchData["models"]; predictions?: ResearchData["predictions"] }) {
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {models.map((m, index) => (
-        <Card key={m.model_id} className="min-w-0 overflow-hidden">
-          <CardContent className="p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10 text-primary">
-                <Cpu className="h-4 w-4" />
-              </span>
-              <span className="font-mono text-xs text-muted-foreground">
-                MODEL / {String(index + 1).padStart(2, "0")}
-              </span>
-            </div>
-            <h3 className="text-sm font-semibold">{names[m.family] ?? m.display_name}</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Preserved cumulative research snapshot
-            </p>
-            <div className="my-5 flex items-baseline justify-between gap-2">
-              <strong className="font-mono text-3xl font-medium text-foreground">
-                {formatPct(m.accuracy)}
-              </strong>
-              <span className="text-xs text-muted-foreground">
-                {formatPct(m.coverage, 1)} coverage
-              </span>
-            </div>
-            <dl className="grid grid-cols-3 gap-x-3 gap-y-4 border-t border-border pt-4 text-xs">
-              <div>
-                <dt className="text-muted-foreground">Correct</dt>
-                <dd className="mt-1 font-mono text-signal-big">{m.hits.toLocaleString()}</dd>
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Live model status">
+      {models.map((m, index) => {
+        const paper = paperStatusData(predictions, m.model_id);
+        const storedStatus = m.status.toLowerCase();
+        const running = storedStatus === "active" || storedStatus === "running";
+        const status = running ? "RUNNING" : storedStatus === "paused" ? "PAUSED" : storedStatus === "stopped" || storedStatus === "disabled" ? "STOPPED" : "N/A";
+        const metrics = [
+          { label: "HIT", value: paper.hits, tone: "running" },
+          { label: "MISS", value: paper.incorrect, tone: "miss" },
+          { label: "OBSERVED", value: paper.observed, tone: "observed" },
+          { label: "ABSTAIN", value: paper.abstains, tone: "abstain" },
+          { label: "PENDING", value: paper.pending, tone: "pending" },
+          { label: "PREDICTED", value: paper.issued, tone: "predicted" },
+        ] as const;
+        return (
+          <Card key={m.model_id} className="model-status-card min-w-0 overflow-hidden border-border/80 shadow-none transition-colors duration-200 hover:border-primary/40">
+            <CardContent className="p-5">
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground"><Cpu className="h-3.5 w-3.5" /> MODEL {String(index + 1).padStart(2, "0")}</span>
+                <StatusBadge label={status} tone={running ? "running" : status === "PAUSED" ? "paused" : status === "STOPPED" ? "miss" : "abstain"} title={`Stored configuration status: ${m.status}; not a live execution heartbeat`} />
               </div>
-              <div>
-                <dt className="text-muted-foreground">Incorrect</dt>
-                <dd className="mt-1 font-mono text-destructive">{m.incorrect.toLocaleString()}</dd>
+              <h3 className="min-h-10 text-sm font-semibold leading-5">{names[m.family] ?? m.display_name}</h3>
+              <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">{m.model_id}</p>
+              <div className="mt-4 flex items-center justify-between gap-2 border-y border-border py-3">
+                <span className="text-xs text-muted-foreground">Paper evaluation</span>
+                <StatusBadge label={paper.pending ? "PENDING" : paper.observed ? "RESOLVED" : "N/A"} tone={paper.pending ? "pending" : paper.observed ? "observed" : "abstain"} />
               </div>
-              <div>
-                <dt className="text-muted-foreground">Abstained</dt>
-                <dd className="mt-1 font-mono">{m.abstains.toLocaleString()}</dd>
+              <div className="flex items-end justify-between gap-3 py-4">
+                <div><p className="mb-1 text-[10px] text-muted-foreground">Paper accuracy</p><strong className="font-mono text-3xl font-medium tabular-nums">{paper.accuracy === null ? "N/A" : formatPct(paper.accuracy)}</strong></div>
+                <div className="text-right text-[10px] text-muted-foreground"><p>{paper.bets.toLocaleString()} scored</p><p className="mt-1">{paper.ci ? `${formatPct(paper.ci.low)} – ${formatPct(paper.ci.high)}` : "N/A"}</p><p className="mt-1">95% Wilson CI</p></div>
               </div>
-              <div>
-                <dt className="text-muted-foreground">Sample size</dt>
-                <dd className="mt-1 font-mono">{m.sampleSize.toLocaleString()}</dd>
-              </div>
-              <div className="col-span-2">
-                <dt className="text-muted-foreground">95% Wilson interval</dt>
-                <dd className="mt-1 font-mono">
-                  {m.ci ? `${formatPct(m.ci.low)} – ${formatPct(m.ci.high)}` : "Unavailable"}
-                </dd>
-              </div>
-            </dl>
-            <div className="mt-4 border-t border-border pt-3 text-[11px] text-muted-foreground">
-              <p className="flex items-center gap-1.5">
-                <LockKeyhole className="h-3 w-3" />
-                Original configuration preserved
-              </p>
-              <p className="mt-1">Snapshot saved: {formatPkt(m.updated_at, true)}</p>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
+              <dl className="grid grid-cols-3 gap-x-3 gap-y-4 border-y border-border py-4">
+                {metrics.map((metric) => <div key={metric.label}><dt className={`font-mono text-[9px] ${statusToneClass[metric.tone]}`}>{metric.label}</dt><dd className="mt-1 font-mono text-lg tabular-nums">{paper.issued ? metric.value.toLocaleString() : "N/A"}</dd></div>)}
+              </dl>
+              <div className="mt-3 flex justify-between gap-2 text-xs"><span className="text-muted-foreground">Current streak</span><span className={`font-mono ${paper.streak ? statusToneClass[paper.streakHit ? "running" : "miss"] : "text-muted-foreground"}`}>{paper.streak ?? "N/A"}</span></div>
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-[10px] text-muted-foreground"><span>Updated · PKT</span><span className="text-right font-mono">{paper.updatedAt ? formatPkt(paper.updatedAt, true).replace(" PKT", "") : "N/A"}</span></div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span className="flex items-center gap-1"><LockKeyhole className="h-3 w-3" />Original state preserved</span><span>Historical accuracy {m.accuracy === null ? "N/A" : formatPct(m.accuracy)}</span></div>
+            </CardContent>
+          </Card>
+        );
+      })}
     </div>
   );
 }

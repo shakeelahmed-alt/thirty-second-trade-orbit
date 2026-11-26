@@ -44,3 +44,4 @@ use the editor.
 - Label Cloud usage snapshots with their measurement window and keep runtime credits separate from estimates and cash billing; do not expose privileged metering access to browser users.
 - Keep the shared brand header above the sidebar/content row and offset the desktop sidebar below it so navigation remains available without overlapping the header.
 - Gate historical imports by independently reviewed export SHA-256 approvals, revalidate uploads server-side using operator RLS, never overwrite draws, and persist import provenance/manifests in existing append-only ingestion logs; file validity alone is not authenticity.
+- Derive live model card metrics from cached validated paper_auto evidence in frontend presentation helpers; keep configuration status distinct from execution health and show N/A when evidence is unavailable.

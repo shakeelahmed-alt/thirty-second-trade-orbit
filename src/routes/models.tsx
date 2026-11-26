@@ -197,10 +197,10 @@ function ModelsLabPage() {
       {research.data && (
         <section>
           <ResearchHeading
-            title="Original model research snapshots"
-            subtitle="Cumulative historical performance · No scheduled prediction generation"
+            title="Live Model Status"
+            subtitle="Prospective paper evaluation · Original historical snapshots preserved"
           />
-          <ModelSummaries models={research.data.models} />
+          <ModelSummaries models={research.data.models} predictions={research.data.predictions} />
         </section>
       )}
       {research.data && (

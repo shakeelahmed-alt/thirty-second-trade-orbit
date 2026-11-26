@@ -30,6 +30,7 @@ import { getDrawsAndResearch, getLiveDataStatus } from "@/functions/wingo.functi
 import { useResearchEvidence } from "@/components/research/use-research";
 import { ModelSummaries, ResearchHeading } from "@/components/research/model-summaries";
 import { formatPkt } from "@/lib/research/metrics";
+import { SystemStatusStrip } from "@/components/research/system-status-strip";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -130,9 +131,9 @@ function CommandCenterPage() {
           <p className="mb-2 text-[10px] font-medium uppercase text-primary">
             WINGO / 30 SECOND RESEARCH
           </p>
-          <h1 className="text-3xl font-semibold">Command Center</h1>
+          <h1 className="text-3xl font-semibold">Research Overview</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Observed outcomes. Preserved models. Independent research.
+            WinGo 30s · Prospective paper performance
           </p>
         </div>
         <Button asChild variant="outline" size="sm">
@@ -141,6 +142,7 @@ function CommandCenterPage() {
           </Link>
         </Button>
       </section>
+      <SystemStatusStrip health={health} predictions={data.predictions} />
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((k) => (
           <Card key={k.label} className="min-w-0">
@@ -159,19 +161,18 @@ function CommandCenterPage() {
           </Card>
         ))}
       </section>
-      <LiveDataStatusPanel />
       <section>
         <ResearchHeading
-          title="Six original research models"
-          subtitle="Historical cumulative performance · Original weights and trained snapshots retained"
+          title="Live Model Status"
+          subtitle="Six original models · paper_auto · Recorded evaluation evidence"
           link
         />
-        <ModelSummaries models={data.models} />
+        <ModelSummaries models={data.models} predictions={data.predictions} />
         <p className="mt-3 text-[11px] text-muted-foreground">
-          Historical accuracy does not guarantee future performance. These snapshots are not live
-          forecasts.
+          Paper accuracy is based on resolved prospective evaluations; historical snapshots remain separate.
         </p>
       </section>
+      <LiveDataStatusPanel />
       <section className="grid gap-8 xl:grid-cols-2">
         <div className="min-w-0">
           <ResearchHeading

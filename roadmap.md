@@ -9,6 +9,8 @@
 
 # Research dashboard upgrade
 
+- [x] Refresh frontend model cards and system status using existing cached evidence; signed-in dashboard/models checked at 1280px, 550px and 375px with no overflow or page errors; 11 focused evidence tests passed. Backend unchanged; this visual update is not published.
+
 - [x] Add dark research shell, collapsible navigation, and PKT presentation (source-local hourly stamps remain explicitly unconverted).
 - [x] Replace command screen with observed-data statistics and six historical model summaries.
 - [x] Add filtered accuracy reports and gap-aware historical streak analysis; reuse paper/backtest tools.
