@@ -25,6 +25,31 @@ export interface LutPrediction {
   details: LutDetails;
 }
 
+/**
+ * Normalizes draw color strings to the 3-color LUT vocabulary used by the original Python
+ * datasets and trained color2 tables ("red", "green", "violet").
+ * AR-Lottery public feeds encode digits 0 and 5 as "red,violet" and "green,violet";
+ * mapping any violet-containing token to "violet" restores exact parity with _lut.py
+ * without mutating stored draw records or original trained states.
+ */
+export function normalizeLutColor(color: string | null | undefined, resultNumber?: number): string {
+  const raw = (color ?? "").trim().toLowerCase();
+  if (raw) {
+    const tokens = raw
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (tokens.includes("violet")) return "violet";
+    if (tokens.length > 0) return tokens.join(",");
+  }
+  if (typeof resultNumber === "number" && Number.isInteger(resultNumber)) {
+    const n = Math.trunc(resultNumber);
+    if (n === 0 || n === 5) return "violet";
+    return n % 2 === 0 ? "red" : "green";
+  }
+  return "?";
+}
+
 function lookup(
   table: Record<string, { big: number; small: number }>,
   key: string,
@@ -73,10 +98,16 @@ export function predictLut(
   const d2 = history[history.length - 2]!;
   const d1 = history[history.length - 1]!;
 
+  const s3 = d3.size ?? sizeOf(d3.result_number);
+  const s2 = d2.size ?? sizeOf(d2.result_number);
+  const s1 = d1.size ?? sizeOf(d1.result_number);
+  const c2 = normalizeLutColor(d2.color, d2.result_number);
+  const c1 = normalizeLutColor(d1.color, d1.result_number);
+
   const d2Key = `${d2.result_number}|${d1.result_number}`;
-  const s2Key = `${d2.size}|${d1.size}`;
-  const s3Key = `${d3.size}|${d2.size}|${d1.size}`;
-  const c2Key = `${d2.color}|${d1.color}`;
+  const s2Key = `${s2}|${s1}`;
+  const s3Key = `${s3}|${s2}|${s1}`;
+  const c2Key = `${c2}|${c1}`;
 
   const rD2 = lookup(tables.digit2, d2Key, minN, minEdge);
   const rS2 = lookup(tables.size2, s2Key, minN, minEdge);
@@ -161,7 +192,19 @@ export function updateLutState(
   const d3 = preceding[preceding.length - 3]!;
   const d2 = preceding[preceding.length - 2]!;
   const d1 = preceding[preceding.length - 1]!;
+  const s3 = d3.size ?? sizeOf(d3.result_number);
+  const s2 = d2.size ?? sizeOf(d2.result_number);
+  const s1 = d1.size ?? sizeOf(d1.result_number);
+  const c2 = normalizeLutColor(d2.color, d2.result_number);
+  const c1 = normalizeLutColor(d1.color, d1.result_number);
   const sz = resolved.size ?? sizeOf(resolved.result_number);
+
+  const rawPrevUpdates = payload.meta?.["n_updates"];
+  const prevUpdates =
+    typeof rawPrevUpdates === "number" && Number.isFinite(rawPrevUpdates)
+      ? rawPrevUpdates
+      : Number(payload.meta?.n_rolling_updates ?? 0);
+  const nextUpdates = prevUpdates + 1;
 
   const bump = (
     tab: Record<string, { big: number; small: number }>,
@@ -181,13 +224,14 @@ export function updateLutState(
     meta: {
       ...(payload.meta ?? {}),
       last_period: resolved.period_number,
-      n_rolling_updates: Number(payload.meta?.n_rolling_updates ?? 0) + 1,
+      n_updates: nextUpdates,
+      n_rolling_updates: nextUpdates,
     },
     tables: {
       digit2: bump(payload.tables.digit2, `${d2.result_number}|${d1.result_number}`),
-      size2: bump(payload.tables.size2, `${d2.size}|${d1.size}`),
-      size3: bump(payload.tables.size3, `${d3.size}|${d2.size}|${d1.size}`),
-      color2: bump(payload.tables.color2, `${d2.color}|${d1.color}`),
+      size2: bump(payload.tables.size2, `${s2}|${s1}`),
+      size3: bump(payload.tables.size3, `${s3}|${s2}|${s1}`),
+      color2: bump(payload.tables.color2, `${c2}|${c1}`),
     },
   };
 }

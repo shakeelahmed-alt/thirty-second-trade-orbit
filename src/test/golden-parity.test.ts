@@ -3,7 +3,7 @@ import golden from "./fixtures/python-golden.json";
 import { predictAccuracyChampion } from "@/lib/models/accuracy-champion";
 import { predictBayesian } from "@/lib/models/bayesian";
 import { detectPeriodGap, predictWithModel, type ModelRecord } from "@/lib/models/engine";
-import { predictLut, type LutFamily } from "@/lib/models/lut";
+import { normalizeLutColor, predictLut, updateLutState, type LutFamily } from "@/lib/models/lut";
 import { binomPValueTwoSided, predictMarkov, wilsonConfidenceInterval } from "@/lib/models/markov";
 import {
   ModelValidationError,
@@ -77,6 +77,47 @@ describe("Python-to-TypeScript golden numerical parity (real archive states)", (
     expect(actual.pick).toBe(expected.pick);
     expect(actual.confidence).toBeCloseTo(expected.confidence, 12);
     expect(actual.rule).toBe(expected.rule);
+  });
+
+  it("normalizes dual-color violet strings to Python 3-color LUT keys and preserves meta.n_updates", () => {
+    expect(normalizeLutColor("red,violet", 0)).toBe("violet");
+    expect(normalizeLutColor("green,violet", 5)).toBe("violet");
+    expect(normalizeLutColor("violet", 0)).toBe("violet");
+    expect(normalizeLutColor("red", 2)).toBe("red");
+    expect(normalizeLutColor("green", 7)).toBe("green");
+
+    const tables: LutFrozenTables = {
+      digit2: { "1|0": { big: 60, small: 40 } },
+      size2: { "small|small": { big: 60, small: 40 } },
+      size3: { "big|small|small": { big: 90, small: 50 } },
+      color2: { "green|violet": { big: 70, small: 30 } },
+    };
+    const py3ColorHist: DrawRow[] = [
+      { period_number: "20261126100051366", result_number: 6, color: "red", size: "big" },
+      { period_number: "20261126100051367", result_number: 1, color: "green", size: "small" },
+      { period_number: "20261126100051368", result_number: 0, color: "violet", size: "small" },
+    ];
+    const liveDualColorHist: DrawRow[] = [
+      { period_number: "20261126100051366", result_number: 6, color: "red", size: "big" },
+      { period_number: "20261126100051367", result_number: 1, color: "green", size: "small" },
+      { period_number: "20261126100051368", result_number: 0, color: "red,violet", size: "small" },
+    ];
+
+    const predPy = predictLut(tables, py3ColorHist, "agree_d2_s3_c2");
+    const predLive = predictLut(tables, liveDualColorHist, "agree_d2_s3_c2");
+    expect(predLive.abstained).toBe(false);
+    expect(predLive.pick).toBe("big");
+    expect(predLive).toEqual(predPy);
+
+    const updated = updateLutState(
+      { meta: { last_period: "20261126100051368", n_updates: 168281 }, tables },
+      liveDualColorHist,
+      { period_number: "20261126100051369", result_number: 7, color: "green", size: "big" },
+    );
+    expect(updated.tables.color2["green|violet"]).toEqual({ big: 71, small: 30 });
+    expect(Object.keys(updated.tables.color2).filter((k) => k.includes(","))).toHaveLength(0);
+    expect(updated.meta?.["n_updates"]).toBe(168282);
+    expect(updated.meta?.n_rolling_updates).toBe(168282);
   });
 
   it("matches original Python _model.py for Markov v1 and calibrated Markov v2", () => {
