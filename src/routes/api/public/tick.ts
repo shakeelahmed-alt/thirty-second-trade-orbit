@@ -51,6 +51,7 @@ export const Route = createFileRoute("/api/public/tick")({
                 resolvedHits: 0,
                 resolvedMisses: 0,
                 resolvedAbstains: 0,
+                resolvedManualCount: 0,
                 issuedCount: 0,
                 targetPeriod: null,
                 dataThroughPeriod: null,

@@ -110,19 +110,34 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       if (!tail) break;
       cursor = tail.id;
     }
-    // Match predictions lacking stored actual outcomes against persisted draws by period_number.
-    const missingActualPeriods = [
-      ...new Set(predictions.filter((p) => !p.actual_size).map((p) => p.period_number)),
+    // Match unresolved/missing-actual predictions and recent predicted periods against
+    // authoritative persisted draws by exact period_number.
+    const recentPeriods = [
+      ...new Set(
+        [...predictions]
+          .sort((a, b) => b.period_number.localeCompare(a.period_number))
+          .map((p) => p.period_number),
+      ),
+    ].slice(0, 100);
+    const lookupPeriods = [
+      ...new Set([
+        ...predictions
+          .filter((p) => !p.actual_size || p.actual_number === null || !p.resolved_at_utc)
+          .map((p) => p.period_number),
+        ...recentPeriods,
+      ]),
     ];
     const matchedDraws: Record<
       string,
       { result_number: number; size: string; color: string; drawn_at: string | null }
     > = {};
-    for (let i = 0; i < missingActualPeriods.length; i += 200) {
-      const batch = missingActualPeriods.slice(i, i + 200);
+    for (let i = 0; i < lookupPeriods.length; i += 200) {
+      const batch = lookupPeriods.slice(i, i + 200);
       const drawPage = await sb
         .from("draws")
         .select("period_number,result_number,size,color,drawn_at")
+        .eq("game", "wingo")
+        .eq("interval", "30s")
         .in("period_number", batch);
       if (drawPage.error) throw new Error(drawPage.error.message);
       for (const d of drawPage.data ?? []) {

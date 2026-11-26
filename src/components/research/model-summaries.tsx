@@ -36,12 +36,12 @@ export function ModelSummaries({
         const configStatus = classifyModelConfigStatus(m.status);
         const runtimeStatus = classifyPaperRuntimeStatus(paper);
         const metrics = [
-          { label: "HIT", value: paper.hits, tone: "running" },
-          { label: "MISS", value: paper.incorrect, tone: "miss" },
-          { label: "OBSERVED", value: paper.observed, tone: "observed" },
-          { label: "ABSTAIN", value: paper.abstains, tone: "abstain" },
-          { label: "PENDING", value: paper.pendingOnly, tone: "pending" },
-          { label: "PREDICTED", value: paper.predicted, tone: "predicted" },
+          { label: "HIT", value: paper.hits, tone: "running", title: "Scored directional picks matching authoritative outcome" },
+          { label: "MISS", value: paper.incorrect, tone: "miss", title: "Scored directional picks differing from authoritative outcome" },
+          { label: "OBSERVED", value: paper.observed, tone: "observed", title: "Abstained periods whose authoritative draw arrived and was ingested without a directional pick" },
+          { label: "ABSTAIN", value: paper.abstains, tone: "abstain", title: "Resolved abstained periods (used in coverage = bets / (bets + abstains))" },
+          { label: "PENDING", value: paper.pending, tone: "pending", title: "Issued periods still awaiting authoritative outcome resolution" },
+          { label: "PREDICTED", value: paper.predicted, tone: "predicted", title: "Open directional picks awaiting their draw" },
         ] as const;
         return (
           <Card key={m.model_id} className="model-status-card min-w-0 overflow-hidden border-border/80 shadow-none transition-colors duration-200 hover:border-primary/40">
@@ -61,7 +61,7 @@ export function ModelSummaries({
                 <div className="text-right text-[10px] text-muted-foreground"><p>{paper.bets.toLocaleString()} scored · {paper.processed.toLocaleString()} proc</p><p className="mt-1">{paper.ci ? `${formatPct(paper.ci.low)} – ${formatPct(paper.ci.high)}` : "N/A"}</p><p className="mt-1">95% Wilson CI</p></div>
               </div>
               <dl className="grid grid-cols-3 gap-x-3 gap-y-4 border-y border-border py-4">
-                {metrics.map((metric) => <div key={metric.label}><dt className={`font-mono text-[9px] ${statusToneClass[metric.tone]}`}>{metric.label}</dt><dd className="mt-1 font-mono text-lg tabular-nums">{paper.issued ? metric.value.toLocaleString() : "N/A"}</dd></div>)}
+                {metrics.map((metric) => <div key={metric.label} title={metric.title}><dt className={`font-mono text-[9px] ${statusToneClass[metric.tone]}`}>{metric.label}</dt><dd className="mt-1 font-mono text-lg tabular-nums">{paper.issued ? metric.value.toLocaleString() : "N/A"}</dd></div>)}
               </dl>
               <div className="mt-3 flex justify-between gap-2 text-xs"><span className="text-muted-foreground">Current streak</span><span className={`font-mono ${paper.streak ? statusToneClass[paper.streakHit ? "running" : "miss"] : "text-muted-foreground"}`}>{paper.streak ?? "N/A"}</span></div>
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-[10px] text-muted-foreground"><span>Updated · PKT</span><span className="text-right font-mono">{paper.updatedAt ? formatPkt(paper.updatedAt, true).replace(" PKT", "") : "N/A"}</span></div>

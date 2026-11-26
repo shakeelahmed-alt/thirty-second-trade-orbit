@@ -205,15 +205,44 @@ export function buildProspectivePaperPredictions(params: {
 }
 
 export function computePendingResolution(
-  pending: { predicted_size: string | null; abstained: boolean },
-  draw: { result_number: number; size: SizeLabel },
+  pending: { period_number?: string; predicted_size: string | null; abstained: boolean },
+  draw: { period_number?: string; result_number: number; size: SizeLabel },
   resolvedAtIso: string,
 ) {
+  if (!Number.isInteger(draw.result_number) || draw.result_number < 0 || draw.result_number > 9) {
+    throw new Error(`Invalid draw result_number: ${draw.result_number}`);
+  }
+  const canonicalSize: SizeLabel = draw.result_number >= 5 ? "big" : "small";
+  if (draw.size !== canonicalSize) {
+    throw new Error(
+      `Draw size mismatch for digit ${draw.result_number}: expected ${canonicalSize}, got ${draw.size}`,
+    );
+  }
+  if (pending.period_number && draw.period_number && pending.period_number !== draw.period_number) {
+    throw new Error(
+      `Period mismatch during resolution: prediction ${pending.period_number} vs draw ${draw.period_number}`,
+    );
+  }
+  const periodNumber = pending.period_number ?? draw.period_number;
+  if (periodNumber) {
+    const parsed = parseWinGoPeriod(periodNumber);
+    const resolvedMs = Date.parse(resolvedAtIso);
+    if (!parsed || !Number.isFinite(resolvedMs) || resolvedMs < parsed.endTimeMs) {
+      throw new Error(
+        `Cannot resolve period ${periodNumber} before its closing boundary (${resolvedAtIso})`,
+      );
+    }
+  }
   const isAbstain = pending.abstained || !pending.predicted_size;
-  const hit = isAbstain ? null : pending.predicted_size === draw.size;
+  if (!isAbstain && pending.predicted_size !== "big" && pending.predicted_size !== "small") {
+    throw new Error(
+      `Invalid predicted_size for non-abstained prediction: ${pending.predicted_size}`,
+    );
+  }
+  const hit = isAbstain ? null : pending.predicted_size === canonicalSize;
   return {
     actual_number: draw.result_number,
-    actual_size: draw.size,
+    actual_size: canonicalSize,
     hit,
     resolved_at_utc: resolvedAtIso,
   };

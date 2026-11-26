@@ -194,13 +194,48 @@ describe("Automated prospective paper evaluation", () => {
   it("computes hit, miss, and abstain resolutions accurately", () => {
     const ts = "2026-11-25T23:40:00.000Z";
     expect(
-      computePendingResolution({ predicted_size: "big", abstained: false }, { result_number: 7, size: "big" }, ts),
+      computePendingResolution(
+        { period_number: "20261125100052800", predicted_size: "big", abstained: false },
+        { period_number: "20261125100052800", result_number: 7, size: "big" },
+        ts,
+      ),
     ).toEqual({ actual_number: 7, actual_size: "big", hit: true, resolved_at_utc: ts });
     expect(
-      computePendingResolution({ predicted_size: "small", abstained: false }, { result_number: 7, size: "big" }, ts),
+      computePendingResolution(
+        { period_number: "20261125100052800", predicted_size: "small", abstained: false },
+        { period_number: "20261125100052800", result_number: 7, size: "big" },
+        ts,
+      ),
     ).toEqual({ actual_number: 7, actual_size: "big", hit: false, resolved_at_utc: ts });
     expect(
-      computePendingResolution({ predicted_size: null, abstained: true }, { result_number: 7, size: "big" }, ts),
+      computePendingResolution(
+        { period_number: "20261125100052800", predicted_size: null, abstained: true },
+        { period_number: "20261125100052800", result_number: 7, size: "big" },
+        ts,
+      ),
     ).toEqual({ actual_number: 7, actual_size: "big", hit: null, resolved_at_utc: ts });
+
+    // Rejects mismatched period numbers, contradictory digit/size pairs, and pre-close timestamps
+    expect(() =>
+      computePendingResolution(
+        { period_number: "20261125100052800", predicted_size: "big", abstained: false },
+        { period_number: "20261125100052801", result_number: 7, size: "big" },
+        ts,
+      ),
+    ).toThrow(/Period mismatch/);
+    expect(() =>
+      computePendingResolution(
+        { period_number: "20261125100052800", predicted_size: "big", abstained: false },
+        { period_number: "20261125100052800", result_number: 7, size: "small" },
+        ts,
+      ),
+    ).toThrow(/Draw size mismatch/);
+    expect(() =>
+      computePendingResolution(
+        { period_number: "20261125100052880", predicted_size: "big", abstained: false },
+        { period_number: "20261125100052880", result_number: 7, size: "big" },
+        "2026-11-25T23:59:30.000Z", // before 24:00:00Z close
+      ),
+    ).toThrow(/before its closing boundary/);
   });
 });

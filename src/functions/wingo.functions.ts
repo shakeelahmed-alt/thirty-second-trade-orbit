@@ -19,6 +19,7 @@ import {
 } from "@/lib/models/engine";
 import { updateLutState } from "@/lib/models/lut";
 import { runMarkovWalkForward } from "@/lib/models/markov";
+import { computePendingResolution } from "@/lib/research/paper-eval";
 import {
   ARCHIVE_LAST_PERIOD,
   DOCUMENTED_AUDIT_GAP_PERIODS,
@@ -402,7 +403,7 @@ export const recordDrawAndResolve = createServerFn({ method: "POST" })
     // Resolve pending predictions matching this period
     const { data: pending, error: pendErr } = await supabase
       .from("predictions")
-      .select("id,model_id,predicted_size,abstained")
+      .select("id,model_id,period_number,predicted_size,abstained")
       .eq("period_number", data.period_number)
       .is("resolved_at_utc", null);
     if (pendErr) throw new Error(pendErr.message);
@@ -412,25 +413,24 @@ export const recordDrawAndResolve = createServerFn({ method: "POST" })
     const modelDeltas = new Map<string, { hits: number; bets: number; abstains: number }>();
 
     for (const p of pending ?? []) {
-      const isAbstain = p.abstained || !p.predicted_size;
-      const hit = isAbstain ? null : p.predicted_size === size;
+      const patch = computePendingResolution(
+        p,
+        { period_number: data.period_number, result_number: data.result_number, size },
+        nowIso,
+      );
       const { error: updErr } = await supabase
         .from("predictions")
-        .update({
-          actual_number: data.result_number,
-          actual_size: size,
-          hit,
-          resolved_at_utc: nowIso,
-        })
-        .eq("id", p.id);
+        .update(patch)
+        .eq("id", p.id)
+        .is("resolved_at_utc", null);
       if (!updErr) {
         resolvedCount++;
         const delta = modelDeltas.get(p.model_id) ?? { hits: 0, bets: 0, abstains: 0 };
-        if (isAbstain) {
+        if (patch.hit === null) {
           delta.abstains += 1;
         } else {
           delta.bets += 1;
-          if (hit) {
+          if (patch.hit) {
             delta.hits += 1;
             hitCount++;
           }

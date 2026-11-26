@@ -121,30 +121,47 @@ export function classifyPredictionStatus(
   actualColor: string | null;
 } {
   const matched = matchedDraws?.[p.period_number];
-  const actualNumber = p.actual_number ?? matched?.result_number ?? null;
-  const actualSize = p.actual_size ?? matched?.size ?? null;
+  const rawNumber = matched?.result_number ?? p.actual_number ?? null;
+  const actualNumber =
+    typeof rawNumber === "number" && Number.isInteger(rawNumber) && rawNumber >= 0 && rawNumber <= 9
+      ? rawNumber
+      : null;
+  const canonicalSize = actualNumber !== null ? (actualNumber >= 5 ? "big" : "small") : null;
+  const actualSize = canonicalSize ?? matched?.size ?? p.actual_size ?? null;
   const actualColor = matched?.color ?? null;
+  const isAbstain = p.abstained || (p.predicted_size !== "big" && p.predicted_size !== "small");
 
   if (p.resolved_at_utc) {
-    if (p.abstained) {
+    if (isAbstain) {
+      // Original Python lifecycle (OBSERVE period -> actual_number (actual_size)):
+      // abstained periods whose authoritative draw arrived and was ingested are OBSERVED.
+      if (actualSize) {
+        return { status: "OBSERVED", tone: "observed", actualNumber, actualSize, actualColor };
+      }
       return { status: "ABSTAIN", tone: "abstain", actualNumber, actualSize, actualColor };
     }
-    if (p.hit === true) {
+    const resolvedHit =
+      p.hit !== null ? p.hit : actualSize ? p.predicted_size === actualSize : null;
+    if (resolvedHit === true) {
       return { status: "HIT", tone: "running", actualNumber, actualSize, actualColor };
     }
-    if (p.hit === false) {
+    if (resolvedHit === false) {
       return { status: "MISS", tone: "miss", actualNumber, actualSize, actualColor };
     }
-    return { status: "OBSERVED", tone: "observed", actualNumber, actualSize, actualColor };
+    return { status: "PENDING", tone: "pending", actualNumber, actualSize, actualColor };
   }
 
+  if (isAbstain) {
+    if (actualSize) {
+      return { status: "OBSERVED", tone: "observed", actualNumber, actualSize, actualColor };
+    }
+    return { status: "ABSTAIN", tone: "abstain", actualNumber, actualSize, actualColor };
+  }
   if (actualSize) {
-    return { status: "OBSERVED", tone: "observed", actualNumber, actualSize, actualColor };
+    // Unresolved directional pick whose draw exists in `draws` awaits DB resolution; never label OBSERVED.
+    return { status: "PENDING", tone: "pending", actualNumber, actualSize, actualColor };
   }
-  if (!p.abstained && p.predicted_size) {
-    return { status: "PREDICTED", tone: "predicted", actualNumber, actualSize, actualColor };
-  }
-  return { status: "PENDING", tone: "pending", actualNumber, actualSize, actualColor };
+  return { status: "PREDICTED", tone: "predicted", actualNumber, actualSize, actualColor };
 }
 
 // Presentation only: original models and their persisted cumulative snapshots are untouched.
@@ -175,9 +192,10 @@ export function paperStatusData(
   const misses = resolved.filter((p) => !p.abstained && p.hit === false).length;
   const abstains = resolved.filter((p) => p.abstained).length;
   const observed = classifiedIssued.filter((c) => c.status === "OBSERVED").length;
+  const abstainPending = classifiedIssued.filter((c) => c.status === "ABSTAIN").length;
   const predicted = classifiedIssued.filter((c) => c.status === "PREDICTED").length;
   const pendingOnly = classifiedIssued.filter((c) => c.status === "PENDING").length;
-  const pending = pendingOnly + predicted;
+  const pending = issued.filter((p) => !p.resolved_at_utc).length;
   const streakSummary = analyzeStreaks(resolved);
   // Start at the latest issued period; pending/invalid/abstained evidence breaks the streak.
   const sequence = [...issued].sort((a, b) => b.period_number.localeCompare(a.period_number));
@@ -220,6 +238,7 @@ export function paperStatusData(
     ...countMetrics(hits, hits + misses, abstains),
     processed: resolved.length,
     observed,
+    abstainPending,
     pendingOnly,
     predicted,
     pending,

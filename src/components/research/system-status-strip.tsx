@@ -50,7 +50,7 @@ export function SystemStatusStrip({
     {
       label: "Paper Evaluation",
       value: recentPaper ? "AUTO / ACTIVE" : paper.issued ? "RECORDED" : "IDLE",
-      detail: `${paper.processed.toLocaleString()} resolved · ${paper.pending} pend${paper.observed ? ` · ${paper.observed} obs` : ""}`,
+      detail: `${paper.processed.toLocaleString()} resolved · ${paper.pending} pend${paper.observed ? ` · ${paper.observed.toLocaleString()} obs` : ""}`,
       tone: recentPaper ? "running" : paper.issued ? "predicted" : "abstain",
       panel: recentPaper ? "desk-panel-green" : "desk-panel",
       icon: Target,

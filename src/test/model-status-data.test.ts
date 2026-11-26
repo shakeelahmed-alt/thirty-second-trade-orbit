@@ -26,30 +26,39 @@ function row(slot: number, hit: boolean | null = true, abstained = false): Predi
   };
 }
 describe("Frontend paper status evidence", () => {
-  it("separates total processed periods from actual OBSERVED status and aligns with prediction history", () => {
+  it("preserves Python OBSERVED/ABSTAIN/HIT/MISS/PENDING/PREDICTED lifecycle semantics consistently", () => {
     const result = paperStatusData(
       [
         row(1, true, false), // HIT
         row(2, false, false), // MISS
-        row(3, null, true), // ABSTAIN
-        { ...row(4, null, false), resolved_at_utc: null, actual_size: "big", actual_number: 7 }, // OBSERVED (unresolved draw matched)
+        row(3, null, true), // OBSERVED (resolved abstention with authoritative outcome)
+        { ...row(4, null, false), resolved_at_utc: null, actual_size: "big", actual_number: 7 }, // PENDING (unresolved directional pick with draw)
         { ...row(5, null, false), resolved_at_utc: null, actual_size: null, actual_number: null, predicted_size: "small" }, // PREDICTED
-        { ...row(6, null, true), resolved_at_utc: null, actual_size: null, actual_number: null, predicted_size: null }, // PENDING
+        { ...row(6, null, true), resolved_at_utc: null, actual_size: null, actual_number: null, predicted_size: null }, // ABSTAIN (pending outcome)
         { ...row(7), run_mode: "historical" }, // excluded (non paper_auto)
       ],
       "model",
     );
     expect(result.hits).toBe(1);
     expect(result.incorrect).toBe(1);
-    expect(result.abstains).toBe(1);
+    expect(result.abstains).toBe(1); // resolved abstentions for coverage
     expect(result.processed).toBe(3);
-    expect(result.observed).toBe(1);
+    expect(result.observed).toBe(1); // resolved abstained period whose draw arrived
+    expect(result.abstainPending).toBe(1); // open abstention awaiting draw
     expect(result.predicted).toBe(1);
     expect(result.pendingOnly).toBe(1);
-    expect(result.pending).toBe(2);
+    expect(result.pending).toBe(3); // rows 4, 5, 6 have resolved_at_utc === null
     expect(result.issued).toBe(6);
-    expect(result.hits + result.incorrect + result.abstains + result.observed + result.pendingOnly + result.predicted).toBe(result.issued);
+    expect(
+      result.hits +
+        result.incorrect +
+        result.observed +
+        result.abstainPending +
+        result.pendingOnly +
+        result.predicted,
+    ).toBe(result.issued);
     expect(result.accuracy).toBe(0.5);
+    expect(result.coverage).toBeCloseTo(2 / 3, 6);
   });
   it("excludes duplicate and future-data predictions", () => {
     const res = paperStatusData(
@@ -98,14 +107,24 @@ describe("Frontend paper status evidence", () => {
   it("classifies all six prediction statuses and matches missing actual draws by period", () => {
     expect(classifyPredictionStatus(row(1, true)).status).toBe("HIT");
     expect(classifyPredictionStatus(row(2, false)).status).toBe("MISS");
-    expect(classifyPredictionStatus(row(3, null, true)).status).toBe("ABSTAIN");
+    // Resolved abstention with authoritative outcome is OBSERVED (Python OBSERVE event)
+    expect(classifyPredictionStatus(row(3, null, true)).status).toBe("OBSERVED");
+    // Unresolved directional pick whose draw exists is PENDING resolution, not OBSERVED
     const unresolvedMatched = classifyPredictionStatus(
       { ...row(4, null, false), actual_size: null, actual_number: null, resolved_at_utc: null },
       { "20261125100050004": { result_number: 2, size: "small", color: "red" } },
     );
-    expect(unresolvedMatched.status).toBe("OBSERVED");
+    expect(unresolvedMatched.status).toBe("PENDING");
     expect(unresolvedMatched.actualSize).toBe("small");
     expect(unresolvedMatched.actualNumber).toBe(2);
+    expect(unresolvedMatched.actualColor).toBe("red");
+    // Unresolved abstention whose draw already arrived is OBSERVED
+    const unresolvedAbstainMatched = classifyPredictionStatus(
+      { ...row(8, null, true), actual_size: null, actual_number: null, resolved_at_utc: null },
+      { "20261125100050008": { result_number: 6, size: "big", color: "red" } },
+    );
+    expect(unresolvedAbstainMatched.status).toBe("OBSERVED");
+    expect(unresolvedAbstainMatched.actualNumber).toBe(6);
     const predicted = classifyPredictionStatus({
       ...row(5, null, false),
       predicted_size: "small",
@@ -114,19 +133,19 @@ describe("Frontend paper status evidence", () => {
       resolved_at_utc: null,
     });
     expect(predicted.status).toBe("PREDICTED");
-    const pending = classifyPredictionStatus({
+    const openAbstain = classifyPredictionStatus({
       ...row(6, null, true),
       predicted_size: null,
       actual_size: null,
       actual_number: null,
       resolved_at_utc: null,
     });
-    expect(pending.status).toBe("PENDING");
+    expect(openAbstain.status).toBe("ABSTAIN");
   });
   it("derives next paper consensus and filters prediction history by track, model, and status", () => {
-    const p1 = { ...row(10, null, false), model_id: "m1", predicted_size: "small", resolved_at_utc: null, actual_size: null };
-    const p2 = { ...row(10, null, false), id: "10b", model_id: "m2", predicted_size: "small", resolved_at_utc: null, actual_size: null };
-    const p3 = { ...row(10, null, true), id: "10c", model_id: "m3", predicted_size: null, resolved_at_utc: null, actual_size: null };
+    const p1 = { ...row(10, null, false), model_id: "m1", predicted_size: "small", resolved_at_utc: null, actual_size: null, actual_number: null };
+    const p2 = { ...row(10, null, false), id: "10b", model_id: "m2", predicted_size: "small", resolved_at_utc: null, actual_size: null, actual_number: null };
+    const p3 = { ...row(10, null, true), id: "10c", model_id: "m3", predicted_size: null, resolved_at_utc: null, actual_size: null, actual_number: null };
     const consensus = deriveNextPaperConsensus([p1, p2, p3]);
     expect(consensus.signal).toBe("small");
     expect(consensus.agreeing).toBe(2);

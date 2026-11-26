@@ -94,6 +94,7 @@ export async function runIsolatedRollingResearchEvaluation(
     .select("id,period_number,predicted_size,abstained")
     .eq("run_mode", PAPER_ROLLING_EXP_RUN_MODE)
     .is("resolved_at_utc", null)
+    .order("period_number", { ascending: true })
     .limit(500);
   if (pendingRes.error) throw new Error(pendingRes.error.message);
 
@@ -101,20 +102,27 @@ export async function runIsolatedRollingResearchEvaluation(
   const pendingRows = pendingRes.data ?? [];
   if (pendingRows.length > 0) {
     const periods = [...new Set(pendingRows.map((p) => p.period_number))];
-    const drawsMatchRes = await sb
-      .from("draws")
-      .select("period_number,result_number,size")
-      .eq("game", "wingo")
-      .eq("interval", "30s")
-      .in("period_number", periods);
-    if (drawsMatchRes.error) throw new Error(drawsMatchRes.error.message);
-
-    const drawMap = new Map(
-      (drawsMatchRes.data ?? []).map((d) => [
-        d.period_number,
-        { result_number: d.result_number, size: (d.size === "big" ? "big" : "small") as SizeLabel },
-      ]),
-    );
+    const drawMap = new Map<
+      string,
+      { period_number: string; result_number: number; size: SizeLabel }
+    >();
+    for (let i = 0; i < periods.length; i += 200) {
+      const batch = periods.slice(i, i + 200);
+      const drawsMatchRes = await sb
+        .from("draws")
+        .select("period_number,result_number,size")
+        .eq("game", "wingo")
+        .eq("interval", "30s")
+        .in("period_number", batch);
+      if (drawsMatchRes.error) throw new Error(drawsMatchRes.error.message);
+      for (const d of drawsMatchRes.data ?? []) {
+        drawMap.set(d.period_number, {
+          period_number: d.period_number,
+          result_number: d.result_number,
+          size: (d.size === "big" ? "big" : "small") as SizeLabel,
+        });
+      }
+    }
 
     for (const p of pendingRows) {
       const matched = drawMap.get(p.period_number);

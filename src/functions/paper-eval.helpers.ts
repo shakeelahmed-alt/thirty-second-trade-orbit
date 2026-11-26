@@ -20,6 +20,7 @@ export interface PaperEvaluationRunResult {
   resolvedHits: number;
   resolvedMisses: number;
   resolvedAbstains: number;
+  resolvedManualCount: number;
   issuedCount: number;
   targetPeriod: string | null;
   dataThroughPeriod: string | null;
@@ -65,11 +66,14 @@ export async function runAutomatedPaperEvaluation(
   const nowIso = new Date(nowMs).toISOString();
 
   // Step 1: Resolve pending prospective paper predictions against recorded outcomes.
+  // Also resolves pending operator-issued `manual` predictions against authoritative draws
+  // while leaving preserved historical imported tracks untouched.
   const pendingRes = await sb
     .from("predictions")
-    .select("id,period_number,predicted_size,abstained")
-    .eq("run_mode", PAPER_AUTO_RUN_MODE)
+    .select("id,run_mode,period_number,predicted_size,abstained")
+    .in("run_mode", [PAPER_AUTO_RUN_MODE, "manual"])
     .is("resolved_at_utc", null)
+    .order("period_number", { ascending: true })
     .limit(500);
   if (pendingRes.error) throw new Error(pendingRes.error.message);
 
@@ -77,24 +81,32 @@ export async function runAutomatedPaperEvaluation(
   let resolvedHits = 0;
   let resolvedMisses = 0;
   let resolvedAbstains = 0;
+  let resolvedManualCount = 0;
 
   const pendingRows = pendingRes.data ?? [];
   if (pendingRows.length > 0) {
     const periods = [...new Set(pendingRows.map((p) => p.period_number))];
-    const drawsMatchRes = await sb
-      .from("draws")
-      .select("period_number,result_number,size")
-      .eq("game", "wingo")
-      .eq("interval", "30s")
-      .in("period_number", periods);
-    if (drawsMatchRes.error) throw new Error(drawsMatchRes.error.message);
-
-    const drawMap = new Map(
-      (drawsMatchRes.data ?? []).map((d) => [
-        d.period_number,
-        { result_number: d.result_number, size: (d.size === "big" ? "big" : "small") as SizeLabel },
-      ]),
-    );
+    const drawMap = new Map<
+      string,
+      { period_number: string; result_number: number; size: SizeLabel }
+    >();
+    for (let i = 0; i < periods.length; i += 200) {
+      const batch = periods.slice(i, i + 200);
+      const drawsMatchRes = await sb
+        .from("draws")
+        .select("period_number,result_number,size")
+        .eq("game", "wingo")
+        .eq("interval", "30s")
+        .in("period_number", batch);
+      if (drawsMatchRes.error) throw new Error(drawsMatchRes.error.message);
+      for (const d of drawsMatchRes.data ?? []) {
+        drawMap.set(d.period_number, {
+          period_number: d.period_number,
+          result_number: d.result_number,
+          size: (d.size === "big" ? "big" : "small") as SizeLabel,
+        });
+      }
+    }
 
     for (const p of pendingRows) {
       const matched = drawMap.get(p.period_number);
@@ -106,10 +118,14 @@ export async function runAutomatedPaperEvaluation(
         .eq("id", p.id)
         .is("resolved_at_utc", null);
       if (updErr) throw new Error(updErr.message);
-      resolvedCount++;
-      if (patch.hit === true) resolvedHits++;
-      else if (patch.hit === false) resolvedMisses++;
-      else resolvedAbstains++;
+      if (p.run_mode === PAPER_AUTO_RUN_MODE) {
+        resolvedCount++;
+        if (patch.hit === true) resolvedHits++;
+        else if (patch.hit === false) resolvedMisses++;
+        else resolvedAbstains++;
+      } else {
+        resolvedManualCount++;
+      }
     }
   }
 
@@ -182,6 +198,7 @@ export async function runAutomatedPaperEvaluation(
     resolvedHits,
     resolvedMisses,
     resolvedAbstains,
+    resolvedManualCount,
     issuedCount,
     targetPeriod: built.targetPeriod,
     dataThroughPeriod: built.dataThroughPeriod,
