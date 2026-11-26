@@ -1,17 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  Play,
-  Pause,
-  Square,
-  OctagonX,
-  Lock,
-  RefreshCw,
-  Save,
-  ChevronLeft,
-  ChevronRight,
-  Unplug,
-} from "lucide-react";
+import { Play, Square, OctagonX, Lock, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -42,7 +31,6 @@ import {
 } from "@/components/ui/table";
 import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { useAuth } from "@/hooks/use-auth";
-import { useResearchEvidence } from "@/components/research/use-research";
 import { usePaperExecution } from "@/components/research/use-paper-execution";
 import { ExecutionMonitor } from "@/components/research/execution-monitor";
 import { StatusBadge } from "@/components/research/status-badge";
@@ -54,6 +42,7 @@ import { formatPkt, pktDate } from "@/lib/research/metrics";
 import {
   controlSimulation,
   simulationSettingsSchema,
+  startVirtualSession,
   virtualAccount,
   withdrawVirtual,
   type Simulation,
@@ -87,12 +76,7 @@ const money = (n: number | null) =>
 
 function ExecutionPage() {
   const { user, loading } = useAuth();
-  const [connected, setConnected] = useState(true);
-  const research = useResearchEvidence(connected);
-  const { session, ready, storageError, transaction } = usePaperExecution(
-    user?.id,
-    research.isError || !connected ? undefined : research.data,
-  );
+  const { session, ready, storageError, transaction, research } = usePaperExecution();
   const [opening, setOpening] = useState("");
   const [stake, setStake] = useState("");
   const [winReturn, setWinReturn] = useState("");
@@ -115,7 +99,6 @@ function ExecutionPage() {
       setLossLimit(s.lossLimit === null ? "" : String(s.lossLimit));
       setDuration(s.durationMinutes === null ? "" : String(s.durationMinutes));
     }
-    setConnected(session.status !== "DISCONNECTED");
   }, [ready, session.settings, session.status]);
   const [formError, setFormError] = useState<string | null>(null);
   const [model, setModel] = useState("all");
@@ -151,57 +134,47 @@ function ExecutionPage() {
   }, [research.data, session.entries, model, status, execution, period, date]);
   const pages = Math.max(1, Math.ceil(ledger.length / 25)),
     current = Math.min(page, pages);
-  const changeStatus = (s: Simulation["status"]) => {
-    if (s === "ACTIVE") setConnected(true);
-    if (s === "DISCONNECTED") setConnected(false);
-    void transaction((prev) => controlSimulation(prev, s, Date.now()));
+  const pending = session.entries.filter((e) => e.status === "PENDING").length;
+  const locked = session.status === "ACTIVE" || pending > 0;
+  const canWithdraw =
+    ready && session.status === "STOPPED" && pending === 0 && Boolean(session.settings);
+  const changeStatus = (status: Simulation["status"]) => {
+    void transaction((prev) => controlSimulation(prev, status, Date.now()));
   };
-  function saveSettings() {
-    if (
-      [opening, stake, winReturn, deduction, selectedModel, profitTarget, lossLimit, duration].some(
-        (v) => !v.trim(),
-      )
-    ) {
-      setFormError(
-        "Enter a model, all financial assumptions, both limits and session duration explicitly.",
-      );
-      return;
-    }
+  function start() {
+    const models = research.data?.models.map((m) => m.model_id) ?? [];
     const result = simulationSettingsSchema.safeParse({
-      opening: Number(opening),
-      stake: Number(stake),
-      winReturn: Number(winReturn),
-      deduction: Number(deduction),
+      opening: session.settings?.opening ?? (opening.trim() ? Number(opening) : NaN),
+      stake: stake.trim() ? Number(stake) : NaN,
+      winReturn: session.settings?.winReturn ?? (winReturn.trim() ? Number(winReturn) : NaN),
+      deduction: session.settings?.deduction ?? (deduction.trim() ? Number(deduction) : NaN),
       modelId: selectedModel,
-      profitTarget: Number(profitTarget),
-      lossLimit: Number(lossLimit),
-      durationMinutes: Number(duration),
+      profitTarget: profitTarget.trim() ? Number(profitTarget) : null,
+      lossLimit: lossLimit.trim() ? Number(lossLimit) : null,
+      durationMinutes: duration.trim() ? Number(duration) : null,
     });
-    if (!result.success || !research.data?.models.some((m) => m.model_id === selectedModel)) {
+    if (!result.success) {
       setFormError(
-        "Choose an original model; stake, targets and duration must be positive, other amounts non-negative.",
+        "Enter a positive execution amount and complete the one-time virtual account assumptions; limits are optional.",
       );
       return;
     }
     setFormError(null);
-    void transaction((prev) =>
-      prev.status === "ACTIVE" || prev.status === "PAUSED"
-        ? prev
-        : {
-            ...prev,
-            settings:
-              prev.entries.length && prev.settings
-                ? {
-                    ...prev.settings,
-                    modelId: result.data.modelId,
-                    profitTarget: result.data.profitTarget,
-                    lossLimit: result.data.lossLimit,
-                    durationMinutes: result.data.durationMinutes,
-                  }
-                : result.data,
-            error: null,
-          },
-    );
+    void transaction((prev) => {
+      if (prev.status === "ACTIVE" || prev.entries.some((e) => e.status === "PENDING")) return prev;
+      const next = {
+        ...prev,
+        settings: prev.settings
+          ? {
+              ...prev.settings,
+              profitTarget: result.data.profitTarget,
+              lossLimit: result.data.lossLimit,
+              durationMinutes: result.data.durationMinutes,
+            }
+          : result.data,
+      };
+      return startVirtualSession(next, selectedModel, result.data.stake, models, Date.now());
+    });
   }
   if (loading || !user || research.isPending)
     return (
@@ -234,186 +207,184 @@ function ExecutionPage() {
         </Badge>
       </header>
 
-      <ExecutionMonitor data={data} session={session} />
-
-      <section className="desk-panel rounded-lg p-4" aria-label="Simulation controls">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold">Execution Control</h2>
+      <section
+        aria-label="Simulation controls"
+        className="sticky top-16 z-10 space-y-4 border-b border-border bg-background py-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Execution Desk</h2>
           <StatusBadge
             label={session.status.replaceAll("_", " ")}
-            tone={
-              session.status === "ACTIVE"
-                ? "running"
-                : session.status === "PAUSED"
-                  ? "pending"
-                  : "miss"
-            }
+            tone={session.status === "ACTIVE" ? "running" : "pending"}
           />
         </div>
-        <div className="my-4 flex flex-wrap gap-2">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label>Prediction model</Label>
+            <Select
+              value={selectedModel}
+              onValueChange={setSelectedModel}
+              disabled={!ready || locked}
+            >
+              <SelectTrigger aria-label="Selected simulation model">
+                <SelectValue placeholder="Select a model" />
+              </SelectTrigger>
+              <SelectContent>
+                {data.models.map((m) => (
+                  <SelectItem key={m.model_id} value={m.model_id}>
+                    {MODEL_SHORT_NAMES[m.model_id] ?? m.display_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="execution-amount">Virtual execution amount (VU)</Label>
+            <Input
+              id="execution-amount"
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={stake}
+              onChange={(e) => setStake(e.target.value)}
+              disabled={!ready || locked}
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
           <Button
-            onClick={() => changeStatus("ACTIVE")}
-            disabled={
-              !ready ||
-              !configured?.modelId ||
-              session.status === "ACTIVE" ||
-              session.status === "PAUSED" ||
-              research.isError
-            }
+            size="lg"
+            className="h-12 text-base"
+            onClick={start}
+            disabled={!ready || locked || !selectedModel || !stake.trim() || research.isError}
           >
-            <Play className="mr-1.5 h-4 w-4" />
-            {session.status === "EMERGENCY_STOP"
-              ? "Acknowledge & Restart Paper"
-              : "START SIMULATION"}
+            <Play className="mr-2 h-5 w-5" />
+            {session.status === "EMERGENCY_STOP" ? "ACKNOWLEDGE & START" : "START"}
           </Button>
           <Button
-            variant="outline"
-            onClick={() => changeStatus("PAUSED")}
-            disabled={!ready || session.status !== "ACTIVE"}
-          >
-            <Pause className="mr-1.5 h-4 w-4" />
-            PAUSE
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => changeStatus("ACTIVE")}
-            disabled={!ready || session.status !== "PAUSED" || !configured?.modelId}
-          >
-            <Play className="mr-1.5 h-4 w-4" />
-            RESUME
-          </Button>
-          <Button
-            variant="outline"
+            size="lg"
+            variant="destructive"
+            className="h-12 text-base"
             onClick={() => changeStatus("STOPPED")}
-            disabled={!ready || session.status === "EMERGENCY_STOP" || session.status === "STOPPED"}
+            disabled={!ready || session.status === "STOPPED" || session.status === "EMERGENCY_STOP"}
           >
-            <Square className="mr-1.5 h-4 w-4" />
+            <Square className="mr-2 h-5 w-5" />
             STOP
           </Button>
-          <Button
-            variant="destructive"
-            onClick={() => changeStatus("EMERGENCY_STOP")}
-            disabled={!ready || session.status === "EMERGENCY_STOP"}
-          >
-            <OctagonX className="mr-1.5 h-4 w-4" />
-            EMERGENCY STOP
+        </div>
+        {(storageError || session.error || formError || research.isError) && (
+          <p role="alert" className="text-xs text-destructive">
+            {storageError ??
+              session.error ??
+              formError ??
+              "Research evidence unavailable; no new executions processed."}
+          </p>
+        )}
+        {session.stopReason && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {session.stopReason}
+          </p>
+        )}
+        {session.status === "EMERGENCY_STOP" && pending > 0 && (
+          <Button variant="outline" onClick={() => changeStatus("STOPPED")} disabled={!ready}>
+            <OctagonX className="mr-2 h-4 w-4" />
+            Acknowledge emergency stop &amp; settle
           </Button>
+        )}
+      </section>
+
+      <section aria-label="Virtual account" className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+        {[
+          ["Virtual balance", money(account.balance)],
+          ["Profit / loss", money(account.profit)],
+          ["HIT", String(account.wins)],
+          ["MISS", String(account.losses)],
+          ["Skipped", String(session.skipped.length)],
+          ["Pending", String(pending)],
+        ].map(([label, value]) => (
+          <div key={label} className="min-w-0 border-l-2 border-border pl-3 py-2">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="mt-1 break-words font-mono text-lg font-semibold">{value}</p>
+          </div>
+        ))}
+      </section>
+
+      <section aria-label="Virtual withdrawals" className="space-y-3 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Virtual Withdrawal</h2>
+          <span className="text-xs text-muted-foreground">
+            Available: {configured ? money(account.available) : "N/A"}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="virtual-withdrawal">Virtual withdrawal amount (VU)</Label>
+            <Input
+              id="virtual-withdrawal"
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={withdrawal}
+              onChange={(e) => setWithdrawal(e.target.value)}
+              disabled={!canWithdraw}
+            />
+          </div>
           <Button
             variant="outline"
-            onClick={() => changeStatus("DISCONNECTED")}
-            disabled={!ready || session.status === "DISCONNECTED"}
+            disabled={!canWithdraw || !withdrawal.trim()}
+            onClick={() => {
+              const id = crypto.randomUUID();
+              void transaction((s) => withdrawVirtual(s, Number(withdrawal), Date.now(), id));
+            }}
           >
-            <Unplug className="mr-1.5 h-4 w-4" />
-            DISCONNECT
+            Withdraw Virtual Units
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Browser-local virtual session only; new executions require this page to remain open.
-          Pause/Stop block new entries; existing entries can settle. Emergency Stop freezes both.
-          Reopening pauses admission. Cloud outcome collection and paper evaluation continue
-          independently.
+        <p role="status" className="text-xs text-muted-foreground">
+          {session.status === "STOPPED" && pending > 0
+            ? "Settling pending executions before virtual withdrawal is enabled."
+            : session.status === "STOPPED"
+              ? "Virtual units only. No money is transferred."
+              : "Virtual withdrawal is available after STOP and settlement."}
         </p>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Stop reason: {session.stopReason ?? "None"}
-        </p>
-        <div
-          role="status"
-          className={`mt-3 text-xs ${storageError || session.error || formError ? "text-destructive" : "text-signal-big"}`}
-        >
-          Error Status: {storageError ?? session.error ?? formError ?? "No simulation errors"}
-        </div>
+        {session.withdrawals.at(-1) && (
+          <p className="text-xs text-status-running">
+            Last virtual withdrawal: {money(session.withdrawals.at(-1)?.amount ?? null)} ·{" "}
+            {formatPkt(session.withdrawals.at(-1)?.time ?? null, true)}
+          </p>
+        )}
       </section>
 
-      <section aria-label="Virtual account" className="space-y-3">
-        <h2 className="font-semibold">
-          Virtual Account{" "}
-          <span className="text-xs font-normal text-muted-foreground">
-            — VU = virtual units, not real funds
-          </span>
-        </h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[
-            ["Virtual Opening Balance", money(account.opening)],
-            ["Current Virtual Balance", money(account.balance)],
-            ["Simulated Profit / Loss", money(account.profit)],
-            ["Maximum Drawdown", money(account.drawdown)],
-            ["Total Simulated Executions", String(session.entries.length)],
-            ["Total Simulated Wins", String(account.wins)],
-            ["Total Simulated Losses", String(account.losses)],
-            [
-              "Pending Executions",
-              String(session.entries.filter((e) => e.status === "PENDING").length),
-            ],
-          ].map(([label, value]) => (
-            <div key={label} className="desk-panel min-w-0 rounded-lg p-3">
-              <div className="text-[11px] text-muted-foreground">{label}</div>
-              <div className="mt-2 break-words font-mono text-lg font-semibold">{value}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="grid gap-5 lg:grid-cols-2">
-        <div className="desk-panel min-w-0 rounded-lg p-4">
-          <h2 className="mb-3 font-semibold">Simulation Assumptions</h2>
-          {configured ? (
-            <p className="mb-3 text-xs text-muted-foreground">
-              User-defined, unverified scenario: opening {money(configured.opening)}, stake{" "}
-              {money(configured.stake)}, total win return {configured.winReturn}× stake, deduction{" "}
-              {money(configured.deduction)} per settled execution. Loss forfeits stake. No provider
-              payout or fee verification.
-            </p>
-          ) : (
-            <p className="mb-3 text-xs text-muted-foreground">
-              Payouts and deductions are unverified. No defaults assumed; financial results remain
-              N/A until all values are supplied.
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2 space-y-1">
-              <Label>Simulation model</Label>
-              <Select
-                value={selectedModel}
-                onValueChange={setSelectedModel}
-                disabled={!ready || session.status === "ACTIVE" || session.status === "PAUSED"}
-              >
-                <SelectTrigger aria-label="Selected simulation model">
-                  <SelectValue placeholder="Choose an original model" />
-                </SelectTrigger>
-                <SelectContent>
-                  {data.models.map((m) => (
-                    <SelectItem key={m.model_id} value={m.model_id}>
-                      {MODEL_SHORT_NAMES[m.model_id] ?? m.display_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+      <details open={!configured} className="border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm font-medium">
+          Account assumptions &amp; safeguards
+        </summary>
+        <div className="mt-4 space-y-4">
+          <p className="text-xs text-muted-foreground">
+            {configured
+              ? `Virtual scenario: opening ${money(configured.opening)}, total win return ${configured.winReturn}× stake, deduction ${money(configured.deduction)}. Not verified provider rates.`
+              : "One-time virtual account assumptions required. No starting funds, payouts or deductions are assumed."}
+          </p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {[
-              ["Virtual opening balance (VU)", opening, setOpening],
-              ["Simulated stake (VU)", stake, setStake],
+              ["Opening balance (VU)", opening, setOpening],
               ["Total win return (× stake)", winReturn, setWinReturn],
-              ["Deduction per execution (VU)", deduction, setDeduction],
-              ["Profit target (VU)", profitTarget, setProfitTarget],
-              ["Maximum loss (VU)", lossLimit, setLossLimit],
-              ["Session duration (minutes)", duration, setDuration],
+              ["Deduction (VU)", deduction, setDeduction],
+              ["Profit target (optional)", profitTarget, setProfitTarget],
+              ["Loss limit (optional)", lossLimit, setLossLimit],
+              ["Duration in minutes (optional)", duration, setDuration],
             ].map(([label, value, setter], i) => (
               <div key={String(label)} className="space-y-1">
-                <Label htmlFor={`virtual-${i}`} className="text-xs">
+                <Label htmlFor={`assumption-${i}`} className="text-xs">
                   {String(label)}
                 </Label>
                 <Input
-                  id={`virtual-${i}`}
+                  id={`assumption-${i}`}
                   type="number"
                   min="0"
                   step="any"
                   value={String(value)}
-                  disabled={
-                    !ready ||
-                    session.status === "ACTIVE" ||
-                    session.status === "PAUSED" ||
-                    (i < 4 && session.entries.length > 0)
-                  }
+                  disabled={!ready || locked || (i < 3 && Boolean(configured))}
                   onChange={(e) => {
                     if (typeof setter === "function") setter(e.target.value);
                   }}
@@ -421,319 +392,269 @@ function ExecutionPage() {
               </div>
             ))}
           </div>
-          <Button
-            className="mt-3"
-            variant="outline"
-            onClick={saveSettings}
-            disabled={!ready || session.status === "ACTIVE" || session.status === "PAUSED"}
-          >
-            <Save className="mr-1.5 h-4 w-4" />
-            Save Virtual Assumptions
-          </Button>
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            Financial assumptions lock after the first execution; model and session limits can
-            change while stopped. Outcomes already known are observed only, never retrospectively
-            traded.
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-muted-foreground">
+              Maximum drawdown: {money(account.drawdown)}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => changeStatus("EMERGENCY_STOP")}
+              disabled={!ready || session.status === "EMERGENCY_STOP"}
+            >
+              <OctagonX className="mr-2 h-4 w-4" />
+              Emergency Stop
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Browser-local simulation · continues across app pages while the app remains open;
+            background tabs may be throttled. Reopening pauses new executions. Emergency Stop
+            freezes settlement. Cloud results collection and paper evaluation remain independent.
           </p>
         </div>
-        <div className="desk-panel min-w-0 rounded-lg p-4">
-          <h2 className="font-semibold">Historical Virtual Balance</h2>
-          <div className="mt-4 h-56" aria-label="Virtual balance chart">
-            {configured ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={account.history}>
-                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis dataKey="time" hide />
-                  <YAxis width={60} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} />
-                  <Tooltip
-                    labelFormatter={(v) => formatPkt(typeof v === "string" ? v : null)}
-                    formatter={(v) => money(typeof v === "number" ? v : null)}
-                    contentStyle={{
-                      background: "var(--card)",
-                      borderColor: "var(--border)",
-                      color: "var(--foreground)",
-                    }}
-                  />
-                  <Area
-                    dataKey="balance"
-                    type="stepAfter"
-                    stroke="var(--primary)"
-                    fill="var(--primary)"
-                    fillOpacity={0.12}
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-                N/A — virtual assumptions not configured
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
+      </details>
 
-      <section className="desk-panel rounded-lg p-4" aria-label="Virtual withdrawals">
-        <h2 className="font-semibold">Virtual Withdrawal</h2>
-        <p className="mt-2 text-sm">
-          Available virtual balance: {configured ? money(account.available) : "N/A"}
-        </p>
-        <div className="my-3 flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <Label htmlFor="virtual-withdrawal">Withdrawal amount (VU)</Label>
+      <details className="border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm font-medium">Live monitoring</summary>
+        <div className="mt-3">
+          <ExecutionMonitor data={data} session={session} />
+        </div>
+      </details>
+      <details className="border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm font-medium">Virtual balance history</summary>
+        <div className="mt-4 h-56" aria-label="Virtual balance chart">
+          {configured ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={account.history}>
+                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
+                <XAxis dataKey="time" hide />
+                <YAxis width={60} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} />
+                <Tooltip
+                  labelFormatter={(v) => formatPkt(typeof v === "string" ? v : null)}
+                  formatter={(v) => money(typeof v === "number" ? v : null)}
+                  contentStyle={{
+                    background: "var(--card)",
+                    borderColor: "var(--border)",
+                    color: "var(--foreground)",
+                  }}
+                />
+                <Area
+                  dataKey="balance"
+                  type="stepAfter"
+                  stroke="var(--primary)"
+                  fill="var(--primary)"
+                  fillOpacity={0.12}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <p className="text-xs text-muted-foreground">N/A — no account assumptions</p>
+          )}
+        </div>
+      </details>
+
+      <details className="border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm font-medium">
+          Execution history &amp; filters
+        </summary>
+        <section className="mt-4 min-w-0" aria-label="Execution history">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-semibold">
+              Execution History{" "}
+              <span className="text-xs text-muted-foreground">({ledger.length} records)</span>
+            </h2>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void research.refetch()}
+              disabled={research.isFetching}
+            >
+              <RefreshCw className="mr-1.5 h-4 w-4" />
+              Refresh Evidence
+            </Button>
+          </div>
+          <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <Select
+              value={model}
+              onValueChange={(v) => {
+                setModel(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger aria-label="Execution model filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All six models</SelectItem>
+                {data.models.map((m) => (
+                  <SelectItem key={m.model_id} value={m.model_id}>
+                    {MODEL_SHORT_NAMES[m.model_id] ?? m.display_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={status}
+              onValueChange={(v) => {
+                setStatus(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger aria-label="Research status filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All outcomes</SelectItem>
+                {["HIT", "MISS", "OBSERVED", "ABSTAIN", "PENDING", "PREDICTED"].map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={execution}
+              onValueChange={(v) => {
+                setExecution(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger aria-label="Simulation execution filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All paper records</SelectItem>
+                <SelectItem value="simulated">Simulated only</SelectItem>
+                <SelectItem value="observed">Not executed</SelectItem>
+              </SelectContent>
+            </Select>
             <Input
-              id="virtual-withdrawal"
-              type="number"
-              min="0"
-              step="0.01"
-              value={withdrawal}
-              onChange={(e) => setWithdrawal(e.target.value)}
+              aria-label="Execution period filter"
+              placeholder="Period number"
+              value={period}
+              onChange={(e) => {
+                setPeriod(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Input
+              aria-label="Execution PKT date filter"
+              type="date"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setPage(1);
+              }}
             />
           </div>
-          <Button
-            variant="outline"
-            disabled={!ready || session.status !== "STOPPED" || !configured}
-            onClick={() => {
-              const id = crypto.randomUUID();
-              void transaction((s) => withdrawVirtual(s, Number(withdrawal), Date.now(), id));
-            }}
-          >
-            Withdraw Virtual Funds
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Simulation must be STOPPED. Pending stakes remain reserved. This only reduces virtual
-          funds; actual withdrawals require manual authorization on the official platform.
-        </p>
-        <div className="mt-3 max-h-52 overflow-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Time (PKT)</TableHead>
-                <TableHead>Virtual Amount</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {[...session.withdrawals].reverse().map((w) => (
-                <TableRow key={w.id}>
-                  <TableCell className="whitespace-nowrap text-xs">
-                    {formatPkt(w.time, true)}
-                  </TableCell>
-                  <TableCell>{money(w.amount)}</TableCell>
-                  <TableCell>
-                    <StatusBadge label="VIRTUAL COMPLETED" tone="running" />
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!session.withdrawals.length && (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={3} className="text-xs text-muted-foreground">
-                    No virtual withdrawals.
-                  </TableCell>
+                  {[
+                    "Period",
+                    "Time (PKT)",
+                    "Model",
+                    "Prediction",
+                    "Actual",
+                    "Research",
+                    "Simulated Amount",
+                    "Simulated P/L",
+                    "Execution Status",
+                  ].map((h) => (
+                    <TableHead key={h} className="whitespace-nowrap">
+                      {h}
+                    </TableHead>
+                  ))}
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      <section className="desk-panel min-w-0 rounded-lg p-4" aria-label="Execution history">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold">
-            Execution History{" "}
-            <span className="text-xs text-muted-foreground">({ledger.length} records)</span>
-          </h2>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void research.refetch()}
-            disabled={research.isFetching}
-          >
-            <RefreshCw className="mr-1.5 h-4 w-4" />
-            Refresh Evidence
-          </Button>
-        </div>
-        <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <Select
-            value={model}
-            onValueChange={(v) => {
-              setModel(v);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger aria-label="Execution model filter">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All six models</SelectItem>
-              {data.models.map((m) => (
-                <SelectItem key={m.model_id} value={m.model_id}>
-                  {MODEL_SHORT_NAMES[m.model_id] ?? m.display_name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={status}
-            onValueChange={(v) => {
-              setStatus(v);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger aria-label="Research status filter">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All outcomes</SelectItem>
-              {["HIT", "MISS", "OBSERVED", "ABSTAIN", "PENDING", "PREDICTED"].map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={execution}
-            onValueChange={(v) => {
-              setExecution(v);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger aria-label="Simulation execution filter">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All paper records</SelectItem>
-              <SelectItem value="simulated">Simulated only</SelectItem>
-              <SelectItem value="observed">Not executed</SelectItem>
-            </SelectContent>
-          </Select>
-          <Input
-            aria-label="Execution period filter"
-            placeholder="Period number"
-            value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value);
-              setPage(1);
-            }}
-          />
-          <Input
-            aria-label="Execution PKT date filter"
-            type="date"
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setPage(1);
-            }}
-          />
-        </div>
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {[
-                  "Period",
-                  "Time (PKT)",
-                  "Model",
-                  "Prediction",
-                  "Actual",
-                  "Research",
-                  "Simulated Amount",
-                  "Simulated P/L",
-                  "Execution Status",
-                ].map((h) => (
-                  <TableHead key={h} className="whitespace-nowrap">
-                    {h}
-                  </TableHead>
+              </TableHeader>
+              <TableBody>
+                {ledger.slice((current - 1) * 25, current * 25).map(({ p, actual, entry }) => (
+                  <TableRow key={p.id} className="text-xs">
+                    <TableCell className="font-mono">{p.period_number}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {formatPkt(entry?.executed ?? p.issued_at_utc, true)}
+                      {!entry && (
+                        <span className="block text-[10px] text-muted-foreground">
+                          Research issuance · not executed
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {MODEL_SHORT_NAMES[p.model_id] ?? p.model_id}
+                    </TableCell>
+                    <TableCell>{p.predicted_size ?? "Abstain"}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {actual.actualSize ?? "Pending"}
+                      {actual.actualNumber !== null ? ` (${actual.actualNumber})` : ""}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        label={actual.status === "PREDICTED" ? "PENDING" : actual.status}
+                        tone={
+                          actual.status === "HIT"
+                            ? "running"
+                            : actual.status === "MISS"
+                              ? "miss"
+                              : actual.status === "PREDICTED" || actual.status === "PENDING"
+                                ? "pending"
+                                : actual.tone
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {entry ? money(entry.stake) : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {entry ? money(entry.profit) : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {entry
+                        ? `SIMULATED ${entry.status}`
+                        : p.abstained
+                          ? "ABSTAIN · NOT EXECUTED"
+                          : "OBSERVED · NOT EXECUTED"}
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {ledger.slice((current - 1) * 25, current * 25).map(({ p, actual, entry }) => (
-                <TableRow key={p.id} className="text-xs">
-                  <TableCell className="font-mono">{p.period_number}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {formatPkt(entry?.executed ?? p.issued_at_utc, true)}
-                    {!entry && (
-                      <span className="block text-[10px] text-muted-foreground">
-                        Research issuance · not executed
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {MODEL_SHORT_NAMES[p.model_id] ?? p.model_id}
-                  </TableCell>
-                  <TableCell>{p.predicted_size ?? "Abstain"}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {actual.actualSize ?? "Pending"}
-                    {actual.actualNumber !== null ? ` (${actual.actualNumber})` : ""}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge
-                      label={actual.status === "PREDICTED" ? "PENDING" : actual.status}
-                      tone={
-                        actual.status === "HIT"
-                          ? "running"
-                          : actual.status === "MISS"
-                            ? "miss"
-                            : actual.status === "PREDICTED" || actual.status === "PENDING"
-                              ? "pending"
-                              : actual.tone
-                      }
-                    />
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {entry ? money(entry.stake) : "—"}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {entry ? money(entry.profit) : "—"}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {entry
-                      ? `SIMULATED ${entry.status}`
-                      : p.abstained
-                        ? "ABSTAIN · NOT EXECUTED"
-                        : "OBSERVED · NOT EXECUTED"}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!ledger.length && (
-                <TableRow>
-                  <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
-                    No genuine paper records match these filters.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>
-            Page {current} / {pages}
-          </span>
-          <div className="flex gap-1">
-            <Button
-              size="icon"
-              variant="outline"
-              aria-label="Previous execution page"
-              disabled={current <= 1}
-              onClick={() => setPage(current - 1)}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button
-              size="icon"
-              variant="outline"
-              aria-label="Next execution page"
-              disabled={current >= pages}
-              onClick={() => setPage(current + 1)}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+                {!ledger.length && (
+                  <TableRow>
+                    <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                      No genuine paper records match these filters.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
           </div>
-        </div>
-      </section>
+          <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              Page {current} / {pages}
+            </span>
+            <div className="flex gap-1">
+              <Button
+                size="icon"
+                variant="outline"
+                aria-label="Previous execution page"
+                disabled={current <= 1}
+                onClick={() => setPage(current - 1)}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button
+                size="icon"
+                variant="outline"
+                aria-label="Next execution page"
+                disabled={current >= pages}
+                onClick={() => setPage(current + 1)}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </section>
+      </details>
       <footer className="border-t border-border pt-4 text-xs text-muted-foreground">
         Preserved Basant integration: request signer and legacy dry-run audit retained;{" "}
         {data.basantStatus.executionCount} archived execution records,{" "}

@@ -46,6 +46,16 @@ export const simulationSchema = z.object({
       }),
     )
     .default([]),
+  skipped: z
+    .array(
+      z.object({
+        key: z.string(),
+        predictionId: z.string(),
+        time: z.string(),
+        reason: z.string(),
+      }),
+    )
+    .default([]),
 });
 export type Simulation = z.infer<typeof simulationSchema>;
 export type VirtualExecution = z.infer<typeof executionSchema>;
@@ -59,6 +69,7 @@ export const emptySimulation = (): Simulation => ({
   stopReason: null,
   admissionSince: null,
   withdrawals: [],
+  skipped: [],
 });
 
 export function executionSynchronization(
@@ -157,6 +168,11 @@ export function withdrawVirtual(
 ): Simulation {
   if (s.status !== "STOPPED" || !s.settings)
     return { ...s, error: "Stop simulation before virtual withdrawal." };
+  if (s.entries.some((e) => e.status === "PENDING"))
+    return {
+      ...s,
+      error: "Wait for all pending simulated executions to settle before withdrawal.",
+    };
   if (
     !Number.isFinite(amount) ||
     amount <= 0 ||
@@ -224,7 +240,7 @@ export function advanceSimulation(
       status: hit ? "HIT" : "MISS",
       actual: n,
       settled: nowIso,
-      profit: profitFor(hit, settings),
+      profit: profitFor(hit, { ...settings, stake: e.stake }),
     };
   });
   if (s.status !== "ACTIVE") return { ...s, entries, error };
@@ -241,6 +257,8 @@ export function advanceSimulation(
           : null;
   if (stopReason) return { ...s, entries, status: "STOPPED", stopReason, error };
   const seen = new Set(entries.map((e) => e.key));
+  const skipped = [...s.skipped];
+  const skippedKeys = new Set(skipped.map((e) => e.key));
   const candidates = [...records].sort(
     (a, b) => a.issued_at_utc.localeCompare(b.issued_at_utc) || a.id.localeCompare(b.id),
   );
@@ -250,11 +268,22 @@ export function advanceSimulation(
     const key = `${p.model_id}:${p.period_number}`;
     if (candidateKeys.has(key)) continue;
     candidateKeys.add(key);
-    if (p.run_mode !== "paper_auto" || seen.has(key) || !models.includes(p.model_id)) continue;
+    if (seen.has(key) || skippedKeys.has(key) || !models.includes(p.model_id)) continue;
     if (settings.modelId && p.model_id !== settings.modelId) continue;
     const period = parseWinGoPeriod(p.period_number),
       through = p.data_through_period ? parseWinGoPeriod(p.data_through_period) : null;
     const issued = Date.parse(p.issued_at_utc);
+    // Count only this session's selected-model opportunities, never old research history.
+    if (
+      !Number.isFinite(issued) ||
+      issued > now ||
+      issued < Date.parse(s.admissionSince ?? s.started ?? nowIso)
+    )
+      continue;
+    const skip = (reason: string) => {
+      skipped.push({ key, predictionId: p.id, time: nowIso, reason });
+      skippedKeys.add(key);
+    };
     if (
       !period ||
       !through ||
@@ -271,10 +300,13 @@ export function advanceSimulation(
       p.hit !== null ||
       p.abstained ||
       (p.predicted_size !== "big" && p.predicted_size !== "small")
-    )
+    ) {
+      skip(p.abstained ? "Model abstained" : "Invalid, stale or already-known prediction");
       continue;
+    }
     if (virtualAccount({ ...s, entries }).available < settings.stake + settings.deduction) {
       error = "Insufficient available virtual funds; execution skipped.";
+      skip("Insufficient available virtual funds");
       continue;
     }
     entries.push({
@@ -293,5 +325,31 @@ export function advanceSimulation(
     });
     seen.add(key);
   }
-  return { ...s, entries, error };
+  return { ...s, entries, skipped, error };
+}
+
+// Model/stake may change only between settled sessions; prior entries retain their own stake.
+export function startVirtualSession(
+  s: Simulation,
+  modelId: string,
+  stake: number,
+  models: string[],
+  now: number,
+): Simulation {
+  if (!s.settings) return { ...s, error: "Set virtual account assumptions before starting." };
+  if (s.status === "ACTIVE" || s.entries.some((e) => e.status === "PENDING"))
+    return { ...s, error: "Stop and settle pending executions before starting another session." };
+  if (
+    !models.includes(modelId) ||
+    !Number.isFinite(stake) ||
+    stake <= 0 ||
+    Math.abs(Math.round(stake * 100) - stake * 100) > 1e-8
+  )
+    return {
+      ...s,
+      error: "Choose an existing model and a positive amount with at most two decimals.",
+    };
+  if (virtualAccount(s).available < stake + s.settings.deduction)
+    return { ...s, error: "Insufficient available virtual funds." };
+  return controlSimulation({ ...s, settings: { ...s.settings, modelId, stake } }, "ACTIVE", now);
 }

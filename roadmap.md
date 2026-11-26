@@ -1,3 +1,10 @@
+# Execution Desk simplification
+
+- [x] Simplify to model/amount, prominent START/STOP, live counters, and pending-settlement withdrawal gate; preserve user-configured account assumptions without invented provider rates.
+- [x] Keep browser simulation running across app pages with existing components; active/pending sessions refresh evidence every 10 seconds, idle views every 30 seconds; cloud scheduler unchanged.
+- [x] Verify changed execution behavior: 26 focused tests passed, signed-in desktop/550px checks without overflow/errors, genuine selected-model admission stayed pending after STOP, settled HIT automatically, then virtual withdrawal read back balance 76 VU and trading profit 1 VU.
+- [ ] Closed-browser virtual simulation waits for the user's background-operation choice and separate persistent-session approval; existing cloud paper_auto evaluation remains operational.
+
 # Simulation-only execution completion
 
 - [x] Extend the existing desk with one-model selection, profit/loss/duration stops, Resume/Disconnect, read-only synchronization monitoring, and stopped-only virtual withdrawals. 21 focused tests passed; signed-in controls, one genuine selected-model admission, virtual withdrawal readback, responsive layouts and isolated mock Big/Small clicks passed. Latest admission remained pending during observation; period mismatch was visibly reported.

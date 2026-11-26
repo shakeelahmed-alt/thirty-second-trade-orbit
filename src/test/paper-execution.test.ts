@@ -8,6 +8,7 @@ import {
   virtualAccount,
   withdrawVirtual,
   executionSynchronization,
+  startVirtualSession,
   type Simulation,
 } from "@/lib/research/paper-execution";
 import type { PredictionEvidence } from "@/lib/research/metrics";
@@ -62,6 +63,68 @@ const resolve = (s: Simulation, hit: boolean) =>
   );
 
 describe("isolated virtual paper execution", () => {
+  it("blocks every withdrawal until pending executions have settled after STOP", () => {
+    const stopped = controlSimulation(
+      advanceSimulation(session(), [prediction()], [model], start + 2000),
+      "STOPPED",
+      start + 3000,
+    );
+    expect(
+      withdrawVirtual(stopped, 1, start + 4000, "pending-withdrawal").withdrawals,
+    ).toHaveLength(0);
+    const settled = resolve(stopped, true);
+    expect(settled.status).toBe("STOPPED");
+    expect(settled.entries[0]?.status).toBe("HIT");
+    expect(
+      virtualAccount(withdrawVirtual(settled, 25, start + 33000, "settled-withdrawal")).balance,
+    ).toBe(82);
+  });
+  it("records skipped selected-model opportunities once without counting old or other-model research", () => {
+    const s = { ...session(), settings: { ...settings, modelId: model } };
+    const records = [
+      prediction({ abstained: true }),
+      prediction({ id: "duplicate", abstained: true }),
+      prediction({ id: "other-model", model_id: "other" }),
+      prediction({
+        id: "old",
+        period_number: "20261126100050001",
+        issued_at_utc: new Date(start - 1000).toISOString(),
+      }),
+    ];
+    const advanced = advanceSimulation(s, records, [model, "other"], start + 2000);
+    expect(advanced.skipped.map((e) => e.reason)).toEqual(["Model abstained"]);
+    expect(advanceSimulation(advanced, records, [model], start + 3000).skipped).toHaveLength(1);
+  });
+  it("allows a manually entered stake between settled sessions without repricing prior executions", () => {
+    const hit = resolve(advanceSimulation(session(), [prediction()], [model], start + 2000), true);
+    const restarted = startVirtualSession(
+      controlSimulation(hit, "STOPPED", start + 33000),
+      model,
+      20,
+      [model],
+      start + 34000,
+    );
+    expect(restarted.status).toBe("ACTIVE");
+    expect(restarted.settings?.stake).toBe(20);
+    expect(restarted.entries[0]?.stake).toBe(10);
+    expect(virtualAccount(restarted).balance).toBe(107);
+  });
+  it("settles using the admitted execution amount rather than a changed current stake", () => {
+    const pending = advanceSimulation(session(), [prediction()], [model], start + 2000);
+    const settled = resolve({ ...pending, settings: { ...settings, stake: 20 } }, true);
+    expect(settled.entries[0]?.profit).toBe(7);
+    expect(virtualAccount(settled).balance).toBe(107);
+  });
+  it("does not restart or change stake while pending executions are settling", () => {
+    const stopped = controlSimulation(
+      advanceSimulation(session(), [prediction()], [model], start + 2000),
+      "STOPPED",
+      start + 3000,
+    );
+    const restarted = startVirtualSession(stopped, model, 20, [model], start + 4000);
+    expect(restarted.status).toBe("STOPPED");
+    expect(restarted.settings?.stake).toBe(10);
+  });
   it("executes only the selected original model", () => {
     const s = { ...session(), settings: { ...settings, modelId: model } };
     expect(

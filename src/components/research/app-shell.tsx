@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/use-auth";
 import { PKT_ZONE } from "@/lib/research/metrics";
+import { PaperExecutionProvider } from "./use-paper-execution";
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/draws", label: "Live Draws", icon: Radio },
@@ -151,86 +152,93 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
   const pkt = formatHeaderPkt(clock);
   return (
-    <SidebarProvider
-      className="flex-col"
-      style={{ "--sidebar-width": "13.25rem" } as React.CSSProperties}
-    >
-      <header className="sticky top-0 z-20 flex h-16 w-full shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar/95 px-3 backdrop-blur-sm sm:px-6">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <SidebarTrigger />
-          <Link to="/" className="flex min-w-0 items-center gap-3">
-            <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary ring-1 ring-primary/40 sm:flex">
-              <BarChart3 className="h-6 w-6" />
-            </span>
-            <span className="min-w-0">
-              <strong className="block truncate font-display text-sm font-semibold sm:text-lg">
-                WinGo Quant Desk
-              </strong>
-              <span className="block text-[10px] text-muted-foreground sm:text-xs">
-                WinGo 30s • Big/Small Research &amp; Paper Eval
+    <PaperExecutionProvider>
+      <SidebarProvider
+        className="flex-col"
+        style={{ "--sidebar-width": "13.25rem" } as React.CSSProperties}
+      >
+        <header className="sticky top-0 z-20 flex h-16 w-full shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar/95 px-3 backdrop-blur-sm sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <SidebarTrigger />
+            <Link to="/" className="flex min-w-0 items-center gap-3">
+              <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary ring-1 ring-primary/40 sm:flex">
+                <BarChart3 className="h-6 w-6" />
               </span>
-            </span>
-          </Link>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <span className="hidden items-center gap-1.5 rounded-full border border-status-running/40 bg-status-running/10 px-3 py-1 text-xs font-medium text-status-running lg:flex">
-            <span className="h-2 w-2 rounded-full bg-status-running" aria-hidden="true" />
-            Live Research Active
-          </span>
-          <div className="hidden text-right font-mono leading-tight md:block">
-            <p className="text-xs font-semibold text-foreground">{pkt.time}</p>
-            <p className="text-[10px] text-muted-foreground">{pkt.date}</p>
+              <span className="min-w-0">
+                <strong className="block truncate font-display text-sm font-semibold sm:text-lg">
+                  WinGo Quant Desk
+                </strong>
+                <span className="block text-[10px] text-muted-foreground sm:text-xs">
+                  WinGo 30s • Big/Small Research &amp; Paper Eval
+                </span>
+              </span>
+            </Link>
           </div>
-          <Link
-            to="/health"
-            className="hidden items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-medium text-primary sm:flex"
-            title="System Health & Usage"
-          >
-            <Cloud className="h-3.5 w-3.5" />
-            Cloud: Running
-          </Link>
-          {user ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" aria-label="Account menu" className="gap-2 px-2">
-                  <UserRound className="h-4 w-4" />
-                  <span className="hidden lg:inline">Operator</span>
-                  <ChevronDown className="hidden h-3 w-3 sm:block" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="max-w-[calc(100vw-2rem)]">
-                <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => void signOut()}>
-                  <LogOut />
-                  Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/auth">Sign in</Link>
-            </Button>
-          )}
-        </div>
-      </header>
-      <div className="flex min-w-0 flex-1">
-        <Navigation />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2 text-xs text-muted-foreground md:hidden">
-            <span className="flex items-center gap-1.5 font-medium text-foreground">
-              <Database className="h-3.5 w-3.5 text-primary" />
-              {nav.find((n) => n.to === pathname)?.label ?? "Operator Access"}
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <span className="hidden items-center gap-1.5 rounded-full border border-status-running/40 bg-status-running/10 px-3 py-1 text-xs font-medium text-status-running lg:flex">
+              <span className="h-2 w-2 rounded-full bg-status-running" aria-hidden="true" />
+              Live Research Active
             </span>
-            <span className="font-mono text-[10px]">{pkt.time}</span>
+            <div className="hidden text-right font-mono leading-tight md:block">
+              <p className="text-xs font-semibold text-foreground">{pkt.time}</p>
+              <p className="text-[10px] text-muted-foreground">{pkt.date}</p>
+            </div>
+            <Link
+              to="/health"
+              className="hidden items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-medium text-primary sm:flex"
+              title="System Health & Usage"
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              Cloud: Running
+            </Link>
+            {user ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Account menu"
+                    className="gap-2 px-2"
+                  >
+                    <UserRound className="h-4 w-4" />
+                    <span className="hidden lg:inline">Operator</span>
+                    <ChevronDown className="hidden h-3 w-3 sm:block" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-w-[calc(100vw-2rem)]">
+                  <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void signOut()}>
+                    <LogOut />
+                    Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/auth">Sign in</Link>
+              </Button>
+            )}
           </div>
-          <main className="mx-auto w-full max-w-[1680px] flex-1 p-3 sm:p-5">{children}</main>
-          <footer className="flex flex-wrap justify-between gap-2 border-t border-border px-7 py-4 text-[10px] text-muted-foreground">
-            <span>WinGo Quant Desk · Historical research, not investment advice</span>
-            <span>PKT (UTC+05:00) · UTC preserved internally</span>
-          </footer>
+        </header>
+        <div className="flex min-w-0 flex-1">
+          <Navigation />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2 text-xs text-muted-foreground md:hidden">
+              <span className="flex items-center gap-1.5 font-medium text-foreground">
+                <Database className="h-3.5 w-3.5 text-primary" />
+                {nav.find((n) => n.to === pathname)?.label ?? "Operator Access"}
+              </span>
+              <span className="font-mono text-[10px]">{pkt.time}</span>
+            </div>
+            <main className="mx-auto w-full max-w-[1680px] flex-1 p-3 sm:p-5">{children}</main>
+            <footer className="flex flex-wrap justify-between gap-2 border-t border-border px-7 py-4 text-[10px] text-muted-foreground">
+              <span>WinGo Quant Desk · Historical research, not investment advice</span>
+              <span>PKT (UTC+05:00) · UTC preserved internally</span>
+            </footer>
+          </div>
         </div>
-      </div>
-    </SidebarProvider>
+      </SidebarProvider>
+    </PaperExecutionProvider>
   );
 }

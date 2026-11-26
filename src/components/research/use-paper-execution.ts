@@ -1,14 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   advanceSimulation,
   emptySimulation,
   simulationSchema,
   type Simulation,
 } from "@/lib/research/paper-execution";
-import type { ResearchData } from "./use-research";
+import { useResearchEvidence, type ResearchData } from "./use-research";
+import { useAuth } from "@/hooks/use-auth";
 
 // Isolated virtual sessions only: never writes to research or external execution tables.
-export function usePaperExecution(userId: string | undefined, data: ResearchData | undefined) {
+function useIsolatedPaperExecution(userId: string | undefined, data: ResearchData | undefined) {
   const [session, setSession] = useState<Simulation>(emptySimulation);
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -66,4 +75,33 @@ export function usePaperExecution(userId: string | undefined, data: ResearchData
     return () => window.clearInterval(timer);
   }, [data, ready, transaction]);
   return { session, ready, storageError, transaction };
+}
+
+type ExecutionContextValue = ReturnType<typeof useIsolatedPaperExecution> & {
+  research: ReturnType<typeof useResearchEvidence>;
+};
+const ExecutionContext = createContext<ExecutionContextValue | null>(null);
+
+// Shared lifetime survives route changes; closed browsers cannot run this virtual account.
+export function PaperExecutionProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const [processing, setProcessing] = useState(false);
+  const research = useResearchEvidence(true, processing ? 10000 : 30000);
+  const execution = useIsolatedPaperExecution(
+    user?.id,
+    research.isError ? undefined : research.data,
+  );
+  useEffect(() => {
+    setProcessing(
+      execution.session.status === "ACTIVE" ||
+        execution.session.entries.some((e) => e.status === "PENDING"),
+    );
+  }, [execution.session]);
+  return createElement(ExecutionContext.Provider, { value: { ...execution, research } }, children);
+}
+
+export function usePaperExecution() {
+  const value = useContext(ExecutionContext);
+  if (!value) throw new Error("PaperExecutionProvider is required.");
+  return value;
 }
