@@ -6,6 +6,8 @@ import {
   buildProspectivePaperPredictions,
   computePendingResolution,
   PAPER_AUTO_RUN_MODE,
+  RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+  RESEARCH_CORRECTION_VERSION,
 } from "@/lib/research/paper-eval";
 
 export interface PaperEvaluationRunResult {
@@ -21,6 +23,8 @@ export interface PaperEvaluationRunResult {
   skippedReason: string | null;
   modelsPreserved: true;
   realMoneyExecutionEnabled: false;
+  correctionVersion: typeof RESEARCH_CORRECTION_VERSION;
+  correctionDeployedAtUtc: typeof RESEARCH_CORRECTION_DEPLOYED_AT_UTC;
   error: string | null;
 }
 
@@ -157,6 +161,8 @@ export async function runAutomatedPaperEvaluation(
     skippedReason: built.skippedReason,
     modelsPreserved: true,
     realMoneyExecutionEnabled: false,
+    correctionVersion: RESEARCH_CORRECTION_VERSION,
+    correctionDeployedAtUtc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
     error: null,
   };
 }

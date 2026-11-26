@@ -1,5 +1,7 @@
 # ALL MODELS — AUTO
 
+- [x] Publish Python-to-TypeScript LUT parity corrections (`lut-parity-v1.1`, base fix commit `233c82d`, deployed timestamp `2026-11-26T15:40:00Z`): LUT 3-color violet normalization (`normalizeLutColor`) and Rolling LUT `meta.n_updates` counter sync; stamp post-fix `paper_auto` LUT/Markov predictions and `/api/public/tick` responses with `correction_version` and `correction_deployed_at_utc` while preserving all 6 original models, historical predictions (5,712 pre-fix `paper_auto` rows through period `20261126100051879`), isolated experimental rolling states, browser extension, scheduler, and real-money safeguards.
+
 - [x] Reuse isolated execution sessions for independent six-model admission, settlement, deduplication and gap-aware per-model statistics; default to ALL MODELS — AUTO.
 - [x] Extend the existing read-only Chrome bridge/overlay to six independent signals and refresh its downloadable ZIP (v1.1.0).
 - [x] Run 43 focused execution/bridge tests and signed-in START/STOP verification; two genuine executions settled after STOP with no new admissions, five other models abstained; desktop/mobile checked without overflow or runtime errors. Models, database and scheduler unchanged. Publication is not requested for this change; actual-site extension connectivity still requires platform authorization.

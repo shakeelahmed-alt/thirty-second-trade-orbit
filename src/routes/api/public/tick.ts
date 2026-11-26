@@ -5,6 +5,10 @@ import {
   runAutomatedPaperEvaluation,
   type PaperEvaluationRunResult,
 } from "@/functions/paper-eval.helpers";
+import {
+  RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+  RESEARCH_CORRECTION_VERSION,
+} from "@/lib/research/paper-eval";
 
 /**
  * Managed scheduled public outcome ingestion + prospective paper evaluation endpoint (research-only).
@@ -54,6 +58,8 @@ export const Route = createFileRoute("/api/public/tick")({
                 skippedReason: null,
                 modelsPreserved: true,
                 realMoneyExecutionEnabled: false,
+                correctionVersion: RESEARCH_CORRECTION_VERSION,
+                correctionDeployedAtUtc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
                 error: evalErr instanceof Error ? evalErr.message : "Paper evaluation error",
               };
             }

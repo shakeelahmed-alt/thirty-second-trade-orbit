@@ -10,6 +10,9 @@ import {
 import type { DrawRow, SizeLabel } from "@/lib/models/types";
 
 export const PAPER_AUTO_RUN_MODE = "paper_auto" as const;
+export const RESEARCH_CORRECTION_VERSION = "lut-parity-v1.1" as const;
+export const RESEARCH_CORRECTION_BASE_COMMIT = "233c82d" as const;
+export const RESEARCH_CORRECTION_DEPLOYED_AT_UTC = "2026-11-26T15:40:00Z" as const;
 
 export interface ProspectivePredictionRow {
   prediction_id: string;
@@ -145,6 +148,14 @@ export function buildProspectivePaperPredictions(params: {
       continue;
     }
     const sig = predictWithModel(model, contiguous);
+    const detailsJson =
+      sig.details && typeof sig.details === "object" && !Array.isArray(sig.details)
+        ? {
+            ...(sig.details as Record<string, unknown>),
+            correction_version: RESEARCH_CORRECTION_VERSION,
+            correction_deployed_at_utc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+          }
+        : sig.details;
     rows.push({
       prediction_id: buildPaperPredictionId(model.model_id, targetPeriod),
       model_id: model.model_id,
@@ -161,7 +172,7 @@ export function buildProspectivePaperPredictions(params: {
       agreement: sig.agreement,
       votes: sig.votes,
       rule: sig.rule,
-      details_json: sig.details,
+      details_json: detailsJson,
       data_through_period: sig.data_through_period,
       actual_number: null,
       actual_size: null,
