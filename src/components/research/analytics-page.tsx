@@ -38,10 +38,12 @@ import {
   aggregateAccuracy,
   analyzeStreaks,
   countMetrics,
+  formatPkt,
   pktDate,
   prepareEvidence,
   type Resolution,
 } from "@/lib/research/metrics";
+import { computeCalibrationMetrics } from "@/lib/research/calibration";
 import { parseWinGoPeriod } from "@/lib/live-ingestion";
 import { ResearchHeading } from "./model-summaries";
 import { EvaluationTable } from "./evaluation-table";
@@ -97,6 +99,11 @@ export function AnalyticsPage({ streaks = false }: { streaks?: boolean }) {
       accuracy: r.length ? (100 * r.filter((p) => p.hit).length) / r.length : null,
     };
   });
+  const calibrationRows = query.data.models.map((m) => ({
+    model: m,
+    cal: computeCalibrationMetrics(rows, m.model_id),
+  }));
+  const runtimeStates = query.data.runtimeStates ?? [];
   return (
     <div className="space-y-7">
       <section>
@@ -382,6 +389,107 @@ export function AnalyticsPage({ streaks = false }: { streaks?: boolean }) {
           </TableBody>
         </Table>
       </section>
+      {!streaks && (
+        <section>
+          <ResearchHeading
+            title="Probability calibration & score semantics"
+            subtitle="Proper scoring rules (Brier, log loss, 10-bin ECE) evaluated strictly on p_big for probabilistic models · Non-probabilistic vote/LUT gates show N/A"
+          />
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Model</TableHead>
+                  <TableHead>Score type</TableHead>
+                  <TableHead className="text-right">N (prob)</TableHead>
+                  <TableHead className="text-right">Brier</TableHead>
+                  <TableHead className="text-right">Log loss</TableHead>
+                  <TableHead className="text-right">ECE (10-bin)</TableHead>
+                  <TableHead className="text-right">Active P(win) / Obs</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {calibrationRows.map(({ model: m, cal }) => (
+                  <TableRow key={m.model_id}>
+                    <TableCell className="text-xs font-medium">{m.display_name}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{cal.scoreLabel}</TableCell>
+                    <TableCell className="tabular-nums-mono text-right text-xs">
+                      {cal.eligible ? cal.nProbabilistic.toLocaleString() : "N/A"}
+                    </TableCell>
+                    <TableCell className="tabular-nums-mono text-right text-xs">
+                      {cal.brierScore !== null ? cal.brierScore.toFixed(4) : "N/A"}
+                    </TableCell>
+                    <TableCell className="tabular-nums-mono text-right text-xs">
+                      {cal.logLoss !== null ? cal.logLoss.toFixed(4) : "N/A"}
+                    </TableCell>
+                    <TableCell className="tabular-nums-mono text-right text-xs">
+                      {cal.ece !== null ? formatPct(cal.ece) : "N/A"}
+                    </TableCell>
+                    <TableCell className="tabular-nums-mono text-right text-xs">
+                      {cal.eligible &&
+                      cal.activeMeanPredictedWinProb !== null &&
+                      cal.activeEmpiricalWinRate !== null
+                        ? `${formatPct(cal.activeMeanPredictedWinProb)} / ${formatPct(cal.activeEmpiricalWinRate)}`
+                        : "N/A"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
+      {!streaks && (
+        <section>
+          <ResearchHeading
+            title="Persistent isolated rolling research states"
+            subtitle="Separate paper_rolling_exp runtime states for the 3 online models · Original model_configs baselines stay immutable"
+          />
+          {runtimeStates.length === 0 ? (
+            <p className="border-y border-border py-4 text-xs text-muted-foreground">
+              No persistent isolated runtime states initialized yet. They initialize automatically on the next scheduled tick.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Model</TableHead>
+                    <TableHead>Baseline watermark</TableHead>
+                    <TableHead>Runtime watermark</TableHead>
+                    <TableHead className="text-right">Baseline / Exp updates</TableHead>
+                    <TableHead className="text-right">Gap halts</TableHead>
+                    <TableHead className="text-right">Updated · PKT</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {runtimeStates.map((rs) => (
+                    <TableRow key={rs.model_id}>
+                      <TableCell className="font-mono text-xs">{rs.model_id}</TableCell>
+                      <TableCell className="tabular-nums-mono text-xs text-muted-foreground">
+                        {rs.baseline_watermark_period ?? "—"}
+                      </TableCell>
+                      <TableCell className="tabular-nums-mono text-xs">
+                        {rs.runtime_watermark_period ?? "—"}
+                      </TableCell>
+                      <TableCell className="tabular-nums-mono text-right text-xs">
+                        {rs.baseline_updates_count.toLocaleString()} / +
+                        {rs.experimental_updates_count.toLocaleString()}
+                      </TableCell>
+                      <TableCell className="tabular-nums-mono text-right text-xs">
+                        {rs.gap_halts_count}
+                      </TableCell>
+                      <TableCell className="tabular-nums-mono text-right text-xs text-muted-foreground">
+                        {formatPkt(rs.updated_at, true)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </section>
+      )}
       {!streaks && (
         <section>
           <ResearchHeading

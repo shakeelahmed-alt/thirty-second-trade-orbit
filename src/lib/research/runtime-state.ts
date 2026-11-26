@@ -18,6 +18,7 @@ import {
   type LutStatePayload,
   type ModelSignal,
 } from "@/lib/models/types";
+import { isCalibrationEligibleModel } from "./calibration";
 import { extractContiguousTail, minimumContiguousDrawsForModel } from "./paper-eval";
 
 export const PAPER_ROLLING_EXP_RUN_MODE = "paper_rolling_exp" as const;
@@ -77,8 +78,10 @@ export interface OfflineArmMetrics {
   accuracy: number | null;
   coverage: number | null;
   ci: { low: number; high: number } | null;
+  calibrationEligible: boolean;
   brierScore: number | null;
   logLoss: number | null;
+  ece: number | null;
 }
 
 export interface OfflineComparisonResult {
@@ -311,6 +314,132 @@ export function deserializeRuntimeState(raw: string): ExperimentalRuntimeState {
   };
 }
 
+export interface PersistedRuntimeStateRow {
+  model_id: string;
+  family: string;
+  state_mode: string;
+  run_mode: string;
+  schema_version: number;
+  baseline_watermark_period: string | null;
+  baseline_updates_count: number;
+  runtime_watermark_period: string | null;
+  experimental_updates_count: number;
+  gap_halts_count: number;
+  duplicate_skips_count: number;
+  last_gap_boundary: unknown;
+  state_json: unknown;
+}
+
+export function hydrateRuntimeStateRow(row: PersistedRuntimeStateRow): ExperimentalRuntimeState {
+  return deserializeRuntimeState(
+    JSON.stringify({
+      schema_version: row.schema_version,
+      state_mode: row.state_mode,
+      run_mode: row.run_mode,
+      model_id: row.model_id,
+      family: row.family,
+      baseline_watermark_period: row.baseline_watermark_period,
+      baseline_updates_count: row.baseline_updates_count,
+      runtime_watermark_period: row.runtime_watermark_period,
+      experimental_updates_count: row.experimental_updates_count,
+      gap_halts_count: row.gap_halts_count,
+      duplicate_skips_count: row.duplicate_skips_count,
+      last_gap_boundary: (row.last_gap_boundary ?? null) as GapBoundaryRecord | null,
+      state_json: row.state_json,
+    }),
+  );
+}
+
+export interface BatchAdvanceRuntimeResult {
+  runtime: ExperimentalRuntimeState;
+  updatedCount: number;
+  gapBoundariesRecorded: number;
+  changed: boolean;
+}
+
+/**
+ * Advances an isolated experimental runtime state chronologically across stored draws strictly
+ * beyond its current runtime watermark. Never bridges missing period gaps: splits into unbroken
+ * contiguous segments and records any gap boundary observed since the prior watermark.
+ */
+export function advanceRuntimeStateOverDraws(
+  initialRuntime: ExperimentalRuntimeState,
+  chronologicalDraws: DrawRow[],
+): BatchAdvanceRuntimeResult {
+  const segments = splitContiguousSegments(chronologicalDraws);
+  let runtime = initialRuntime;
+  let updatedCount = 0;
+  let gapBoundariesRecorded = 0;
+  let changed = false;
+
+  const requiredContext =
+    runtime.family === "accuracy_champion"
+      ? 13
+      : runtime.family === "bayesian_mixture"
+        ? Math.max(1, Math.trunc(Number((runtime.state_json as BayesianMixtureState).max_order)))
+        : 3;
+
+  for (const segment of segments) {
+    if (segment.length === 0) continue;
+    const segStart = segment[0]!;
+    const segEnd = segment[segment.length - 1]!;
+    if (
+      runtime.runtime_watermark_period &&
+      BigInt(segEnd.period_number) <= BigInt(runtime.runtime_watermark_period)
+    ) {
+      continue;
+    }
+
+    // Record gap between persisted watermark and the start of a newer contiguous segment once.
+    if (
+      runtime.runtime_watermark_period &&
+      BigInt(segStart.period_number) > BigInt(runtime.runtime_watermark_period)
+    ) {
+      const gap = detectPeriodGap(runtime.runtime_watermark_period, segStart.period_number);
+      const alreadyRecorded =
+        runtime.last_gap_boundary?.from_period === runtime.runtime_watermark_period &&
+        runtime.last_gap_boundary?.to_period === segStart.period_number;
+      if (gap.hasGap && !alreadyRecorded) {
+        runtime = {
+          ...runtime,
+          gap_halts_count: runtime.gap_halts_count + 1,
+          last_gap_boundary: {
+            from_period: runtime.runtime_watermark_period,
+            to_period: segStart.period_number,
+            missing_count: gap.missingCount,
+          },
+        };
+        gapBoundariesRecorded++;
+        changed = true;
+      }
+    }
+
+    for (let i = requiredContext; i < segment.length; i++) {
+      const resolved = segment[i];
+      if (!resolved) continue;
+      if (
+        runtime.runtime_watermark_period &&
+        BigInt(resolved.period_number) <= BigInt(runtime.runtime_watermark_period)
+      ) {
+        continue;
+      }
+      const preceding = segment.slice(0, i);
+      const step = advanceExperimentalRuntimeState(runtime, preceding, resolved);
+      if (step.status === "updated") {
+        runtime = step.runtime;
+        updatedCount++;
+        changed = true;
+      } else if (step.status === "gap_halted") {
+        runtime = step.runtime;
+        gapBoundariesRecorded++;
+        changed = true;
+      }
+    }
+  }
+
+  return { runtime, updatedCount, gapBoundariesRecorded, changed };
+}
+
 export function splitContiguousSegments(chronologicalDraws: DrawRow[]): DrawRow[][] {
   const segments: DrawRow[][] = [];
   let current: DrawRow[] = [];
@@ -337,6 +466,7 @@ export function splitContiguousSegments(chronologicalDraws: DrawRow[]): DrawRow[
 function createScoreAccumulator(
   stateMode: ResearchStateMode,
   runMode: "paper_auto" | typeof PAPER_ROLLING_EXP_RUN_MODE,
+  calibrationEligible: boolean,
 ) {
   let evaluated = 0;
   let activeBets = 0;
@@ -345,15 +475,23 @@ function createScoreAccumulator(
   let probCount = 0;
   let brierSum = 0;
   let logLossSum = 0;
+  const bins = Array.from({ length: 10 }, () => ({ count: 0, sumP: 0, sumY: 0 }));
 
   return {
     record(signal: ModelSignal, actualSize: "big" | "small") {
       evaluated++;
       const y = actualSize === "big" ? 1 : 0;
-      if (signal.p_big !== null && Number.isFinite(signal.p_big)) {
+      if (calibrationEligible && signal.p_big !== null && Number.isFinite(signal.p_big)) {
         const p = Math.min(1 - 1e-12, Math.max(1e-12, signal.p_big));
-        brierSum += (p - y) * (p - y);
+        brierSum += (signal.p_big - y) * (signal.p_big - y);
         logLossSum += -(y * Math.log(p) + (1 - y) * Math.log(1 - p));
+        const idx = Math.min(9, Math.max(0, Math.floor(signal.p_big * 10)));
+        const bucket = bins[idx];
+        if (bucket) {
+          bucket.count++;
+          bucket.sumP += signal.p_big;
+          bucket.sumY += y;
+        }
         probCount++;
       }
       if (signal.abstained || !signal.predicted_size) {
@@ -364,6 +502,14 @@ function createScoreAccumulator(
       }
     },
     finish(): OfflineArmMetrics {
+      let ece = 0;
+      if (calibrationEligible && probCount > 0) {
+        for (const b of bins) {
+          if (b.count > 0) {
+            ece += (b.count / probCount) * Math.abs(b.sumP / b.count - b.sumY / b.count);
+          }
+        }
+      }
       return {
         stateMode,
         runMode,
@@ -375,8 +521,10 @@ function createScoreAccumulator(
         accuracy: activeBets > 0 ? hits / activeBets : null,
         coverage: evaluated > 0 ? activeBets / evaluated : null,
         ci: activeBets > 0 ? wilsonConfidenceInterval(hits, activeBets) : null,
-        brierScore: probCount > 0 ? brierSum / probCount : null,
-        logLoss: probCount > 0 ? logLossSum / probCount : null,
+        calibrationEligible,
+        brierScore: calibrationEligible && probCount > 0 ? brierSum / probCount : null,
+        logLoss: calibrationEligible && probCount > 0 ? logLossSum / probCount : null,
+        ece: calibrationEligible && probCount > 0 ? ece : null,
       };
     },
   };
@@ -397,8 +545,9 @@ export function evaluateFrozenVsRollingOffline(
     : null;
   const required = minimumContiguousDrawsForModel(baselineModel);
   const segments = splitContiguousSegments(chronologicalDraws);
-  const frozenAcc = createScoreAccumulator("frozen_baseline", "paper_auto");
-  const rollingAcc = createScoreAccumulator("rolling_experimental", PAPER_ROLLING_EXP_RUN_MODE);
+  const calEligible = isCalibrationEligibleModel(baselineModel.model_id);
+  const frozenAcc = createScoreAccumulator("frozen_baseline", "paper_auto", calEligible);
+  const rollingAcc = createScoreAccumulator("rolling_experimental", PAPER_ROLLING_EXP_RUN_MODE, calEligible);
   let inSampleDrawsSkipped = 0;
   let divergentPredictions = 0;
   let divergentActiveDecisions = 0;

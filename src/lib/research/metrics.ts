@@ -54,6 +54,12 @@ export interface PredictionEvidence {
   candidate_size?: string | null;
   actual_number?: number | null;
   actual_size?: string | null;
+  confidence?: number | null;
+  p_big?: number | null;
+  p_small?: number | null;
+  edge?: number | null;
+  agreement?: number | null;
+  votes?: number | null;
 }
 export function eligiblePrediction(p: PredictionEvidence): boolean {
   const period = parseWinGoPeriod(p.period_number);

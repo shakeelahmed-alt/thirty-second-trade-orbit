@@ -4,14 +4,22 @@ import { predictWithModel, type ModelRecord } from "@/lib/models/engine";
 import { colorOfDigit, ModelValidationError, sizeOf, type DrawRow } from "@/lib/models/types";
 import { PAPER_AUTO_RUN_MODE, buildPaperPredictionId } from "@/lib/research/paper-eval";
 import {
+  computeCalibrationMetrics,
+  formatPredictionScore,
+  isCalibrationEligibleModel,
+} from "@/lib/research/calibration";
+import type { PredictionEvidence } from "@/lib/research/metrics";
+import {
   ONLINE_RESEARCH_MODEL_IDS,
   PAPER_ROLLING_EXP_RUN_MODE,
   advanceExperimentalRuntimeState,
+  advanceRuntimeStateOverDraws,
   asExperimentalModelRecord,
   buildExperimentalPredictionId,
   createIsolatedRuntimeState,
   deserializeRuntimeState,
   evaluateFrozenVsRollingOffline,
+  hydrateRuntimeStateRow,
   serializeRuntimeState,
   splitContiguousSegments,
 } from "@/lib/research/runtime-state";
@@ -270,5 +278,179 @@ describe("Isolated experimental runtime state separation", () => {
     expect(championComp.frozen.evaluated).toBe(0);
     expect(championComp.rolling.evaluated).toBe(0);
     expect(championComp.finalRuntimeState.experimental_updates_count).toBe(0);
+  });
+
+  it("persists, hydrates, and idempotently advances isolated rolling states across contiguous segments without crossing gaps", () => {
+    const models = makeOnlineBaselines();
+    const seg1 = makeContiguousDraws(2408, 16, "20261125"); // 2408..2423 (gap after 20261117 watermark)
+    const seg2 = makeContiguousDraws(2440, 16, "20261125"); // 16-period gap from 2423 -> 2440
+
+    const initial = createIsolatedRuntimeState(models.bayesian);
+    const firstBatch = advanceRuntimeStateOverDraws(initial, seg1);
+    expect(firstBatch.changed).toBe(true);
+    expect(firstBatch.gapBoundariesRecorded).toBe(1); // Nov 17 watermark -> Nov 25 segment start
+    expect(firstBatch.updatedCount).toBe(6); // 16 - 10 (max_order=10)
+    expect(firstBatch.runtime.runtime_watermark_period).toBe(seg1[seg1.length - 1]!.period_number);
+
+    // Re-running on identical draws is completely idempotent (0 updates, changed=false)
+    const repeat = advanceRuntimeStateOverDraws(firstBatch.runtime, seg1);
+    expect(repeat.changed).toBe(false);
+    expect(repeat.updatedCount).toBe(0);
+    expect(repeat.gapBoundariesRecorded).toBe(0);
+
+    // Simulate DB row persistence & reload, then advance across a second segment after a live gap
+    const hydrated = hydrateRuntimeStateRow({
+      model_id: firstBatch.runtime.model_id,
+      family: firstBatch.runtime.family,
+      state_mode: firstBatch.runtime.state_mode,
+      run_mode: firstBatch.runtime.run_mode,
+      schema_version: firstBatch.runtime.schema_version,
+      baseline_watermark_period: firstBatch.runtime.baseline_watermark_period,
+      baseline_updates_count: firstBatch.runtime.baseline_updates_count,
+      runtime_watermark_period: firstBatch.runtime.runtime_watermark_period,
+      experimental_updates_count: firstBatch.runtime.experimental_updates_count,
+      gap_halts_count: firstBatch.runtime.gap_halts_count,
+      duplicate_skips_count: firstBatch.runtime.duplicate_skips_count,
+      last_gap_boundary: firstBatch.runtime.last_gap_boundary,
+      state_json: firstBatch.runtime.state_json,
+    });
+    const secondBatch = advanceRuntimeStateOverDraws(hydrated, [...seg1, ...seg2]);
+    expect(secondBatch.changed).toBe(true);
+    expect(secondBatch.gapBoundariesRecorded).toBe(1);
+    expect(secondBatch.updatedCount).toBe(6);
+    expect(secondBatch.runtime.gap_halts_count).toBe(2);
+    expect(secondBatch.runtime.experimental_updates_count).toBe(12);
+    expect(secondBatch.runtime.last_gap_boundary).toEqual({
+      from_period: seg1[seg1.length - 1]!.period_number,
+      to_period: seg2[0]!.period_number,
+      missing_count: 16,
+    });
+  });
+});
+
+describe("Confidence reporting semantics & probability calibration integrity", () => {
+  it("emits truthful ModelSignal confidence and p_big/p_small semantics without altering underlying model algorithms", () => {
+    const models = makeOnlineBaselines();
+    const draws = makeContiguousDraws(2400, 16);
+
+    // Accuracy Champion is a non-probabilistic vote ensemble -> confidence=null, p_big=null, agreement/votes preserved
+    const champSig = predictWithModel(models.champion, draws);
+    expect(champSig.confidence).toBeNull();
+    expect(champSig.p_big).toBeNull();
+    expect(champSig.p_small).toBeNull();
+    expect(champSig.votes).toBe(3);
+    expect(champSig.agreement).toBeGreaterThanOrEqual(2);
+
+    // Bayesian Order Mixture reports predicted-side posterior probability [0.5, 1], never raw |edge|
+    const bayesSig = predictWithModel(models.bayesian, draws);
+    expect(bayesSig.p_big).not.toBeNull();
+    expect(bayesSig.p_small).not.toBeNull();
+    expect(bayesSig.confidence).toBeCloseTo(Math.max(bayesSig.p_big!, bayesSig.p_small!), 12);
+    expect(bayesSig.confidence!).toBeGreaterThanOrEqual(0.5);
+
+    // LUT agreement gate never fabricates p_big/p_small and sets confidence=null when disagreeing
+    const lutSig = predictWithModel(models.lutRolling, draws);
+    expect(lutSig.p_big).toBeNull();
+    expect(lutSig.p_small).toBeNull();
+    if (lutSig.abstained) expect(lutSig.confidence).toBeNull();
+
+    // Offline comparison excludes non-probabilistic LUT & Champion from Brier/LogLoss/ECE
+    const lutComp = evaluateFrozenVsRollingOffline(models.lutRolling, draws);
+    expect(lutComp.frozen.calibrationEligible).toBe(false);
+    expect(lutComp.frozen.brierScore).toBeNull();
+    expect(lutComp.frozen.logLoss).toBeNull();
+    expect(lutComp.frozen.ece).toBeNull();
+  });
+
+  it("rejects non-probabilistic models from calibration metrics and scores probabilistic models strictly on p_big", () => {
+    expect(isCalibrationEligibleModel("wingo_30s_size_v1")).toBe(true);
+    expect(isCalibrationEligibleModel("wingo_30s_size_v2")).toBe(true);
+    expect(isCalibrationEligibleModel("wingo_30s_size_bayesian_order_mixture_v0")).toBe(true);
+    expect(isCalibrationEligibleModel("wingo_30s_size_accuracy_champion")).toBe(false);
+    expect(isCalibrationEligibleModel("wingo_30s_size_lut_agree_v0")).toBe(false);
+    expect(isCalibrationEligibleModel("wingo_30s_size_lut_rolling_v0")).toBe(false);
+
+    const legacyChampionRows: PredictionEvidence[] = [
+      {
+        id: "c1",
+        model_id: "wingo_30s_size_accuracy_champion",
+        run_mode: "paper_auto",
+        period_number: "20261126100051001",
+        issued_at_utc: "2026-11-26T08:20:02.000Z",
+        data_through_period: "20261126100051000",
+        predicted_size: "big",
+        actual_size: "small",
+        hit: false,
+        abstained: false,
+        resolved_at_utc: "2026-11-26T08:21:00.000Z",
+        confidence: 1.0, // legacy misleading 5/5 ratio
+        p_big: null,
+        p_small: null,
+        agreement: 5,
+        votes: 5,
+      },
+    ];
+    const champScore = formatPredictionScore(legacyChampionRows[0]!);
+    expect(champScore.isProbability).toBe(false);
+    expect(champScore.display).toBe("5/5 votes");
+
+    const champCal = computeCalibrationMetrics(legacyChampionRows, "wingo_30s_size_accuracy_champion");
+    expect(champCal.eligible).toBe(false);
+    expect(champCal.brierScore).toBeNull();
+    expect(champCal.logLoss).toBeNull();
+    expect(champCal.ece).toBeNull();
+
+    // Legacy Bayesian rows stored confidence=|edge| (~0.02) while p_big=0.52: calibration MUST use p_big!
+    const legacyBayesianRows: PredictionEvidence[] = [
+      {
+        id: "b1",
+        model_id: "wingo_30s_size_bayesian_order_mixture_v0",
+        run_mode: "paper_auto",
+        period_number: "20261126100051001",
+        issued_at_utc: "2026-11-26T08:20:02.000Z",
+        data_through_period: "20261126100051000",
+        predicted_size: "big",
+        actual_size: "big",
+        hit: true,
+        abstained: false,
+        resolved_at_utc: "2026-11-26T08:21:00.000Z",
+        confidence: 0.02, // legacy |edge| bug
+        edge: 0.02,
+        p_big: 0.52,
+        p_small: 0.48,
+      },
+      {
+        id: "b2",
+        model_id: "wingo_30s_size_bayesian_order_mixture_v0",
+        run_mode: "paper_auto",
+        period_number: "20261126100051002",
+        issued_at_utc: "2026-11-26T08:20:32.000Z",
+        data_through_period: "20261126100051001",
+        predicted_size: "small",
+        actual_size: "big",
+        hit: false,
+        abstained: false,
+        resolved_at_utc: "2026-11-26T08:21:30.000Z",
+        confidence: 0.02,
+        edge: -0.02,
+        p_big: 0.48,
+        p_small: 0.52,
+      },
+    ];
+    const bayesScore = formatPredictionScore(legacyBayesianRows[0]!);
+    expect(bayesScore.isProbability).toBe(true);
+    expect(bayesScore.probability).toBeCloseTo(0.52, 8);
+    expect(bayesScore.display).toBe("52.00%");
+
+    const bayesCal = computeCalibrationMetrics(
+      legacyBayesianRows,
+      "wingo_30s_size_bayesian_order_mixture_v0",
+    );
+    expect(bayesCal.eligible).toBe(true);
+    expect(bayesCal.nProbabilistic).toBe(2);
+    // Hand-calculated: ((0.52 - 1)^2 + (0.48 - 1)^2) / 2 = (0.2304 + 0.2704) / 2 = 0.2504
+    expect(bayesCal.brierScore).toBeCloseTo(0.2504, 6);
+    expect(bayesCal.activeMeanPredictedWinProb).toBeCloseTo(0.52, 6);
+    expect(bayesCal.activeEmpiricalWinRate).toBeCloseTo(0.5, 6);
   });
 });

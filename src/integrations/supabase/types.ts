@@ -423,6 +423,68 @@ export type Database = {
         }
         Relationships: []
       }
+      model_runtime_states: {
+        Row: {
+          baseline_updates_count: number
+          baseline_watermark_period: string | null
+          duplicate_skips_count: number
+          experimental_updates_count: number
+          family: string
+          gap_halts_count: number
+          initialized_at: string
+          last_gap_boundary: Json | null
+          model_id: string
+          run_mode: string
+          runtime_watermark_period: string | null
+          schema_version: number
+          state_json: Json
+          state_mode: string
+          updated_at: string
+        }
+        Insert: {
+          baseline_updates_count?: number
+          baseline_watermark_period?: string | null
+          duplicate_skips_count?: number
+          experimental_updates_count?: number
+          family: string
+          gap_halts_count?: number
+          initialized_at?: string
+          last_gap_boundary?: Json | null
+          model_id: string
+          run_mode?: string
+          runtime_watermark_period?: string | null
+          schema_version?: number
+          state_json: Json
+          state_mode?: string
+          updated_at?: string
+        }
+        Update: {
+          baseline_updates_count?: number
+          baseline_watermark_period?: string | null
+          duplicate_skips_count?: number
+          experimental_updates_count?: number
+          family?: string
+          gap_halts_count?: number
+          initialized_at?: string
+          last_gap_boundary?: Json | null
+          model_id?: string
+          run_mode?: string
+          runtime_watermark_period?: string | null
+          schema_version?: number
+          state_json?: Json
+          state_mode?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "model_runtime_states_model_id_fkey"
+            columns: ["model_id"]
+            isOneToOne: true
+            referencedRelation: "model_configs"
+            referencedColumns: ["model_id"]
+          },
+        ]
+      }
       predictions: {
         Row: {
           abstained: boolean

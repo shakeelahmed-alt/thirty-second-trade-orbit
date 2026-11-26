@@ -25,6 +25,7 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       scheduledTotal,
       accounts,
       executionsCount,
+      runtimeStates,
     ] = await Promise.all([
       sb
         .from("model_configs")
@@ -66,6 +67,12 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .limit(10),
       sb.from("bet_executions").select("id", { count: "exact", head: true }),
+      sb
+        .from("model_runtime_states")
+        .select(
+          "model_id,family,state_mode,run_mode,baseline_watermark_period,baseline_updates_count,runtime_watermark_period,experimental_updates_count,gap_halts_count,duplicate_skips_count,last_gap_boundary,initialized_at,updated_at",
+        )
+        .order("model_id", { ascending: true }),
     ]);
     for (const res of [
       models,
@@ -79,6 +86,7 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       scheduledTotal,
       accounts,
       executionsCount,
+      runtimeStates,
     ])
       if (res.error) throw new Error(res.error.message);
     const predictions: PredictionEvidence[] = [];
@@ -88,7 +96,7 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       let q = sb
         .from("predictions")
         .select(
-          "id,model_id,run_mode,period_number,issued_at_utc,data_through_period,predicted_size,candidate_size,actual_number,actual_size,hit,abstained,resolved_at_utc",
+          "id,model_id,run_mode,period_number,issued_at_utc,data_through_period,predicted_size,candidate_size,actual_number,actual_size,hit,abstained,resolved_at_utc,confidence,p_big,p_small,edge,agreement,votes",
         )
         .order("id")
         .limit(1000);
@@ -146,5 +154,6 @@ export const getResearchEvidence = createServerFn({ method: "GET" })
       scheduledTotal: scheduledTotal.count ?? 0,
       firstDraw: first.data?.[0] ?? null,
       lastDraw: last.data?.[0] ?? null,
+      runtimeStates: runtimeStates.data ?? [],
     };
   });

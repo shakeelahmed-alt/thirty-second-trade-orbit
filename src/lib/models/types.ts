@@ -137,7 +137,7 @@ export interface ModelSignal {
   candidate_size: SizeLabel;
   abstained: boolean;
   edge: number | null;
-  confidence: number;
+  confidence: number | null;
   p_big: number | null;
   p_small: number | null;
   agreement: number | null;

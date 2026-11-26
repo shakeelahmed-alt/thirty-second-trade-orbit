@@ -9,6 +9,10 @@ import {
   RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
   RESEARCH_CORRECTION_VERSION,
 } from "@/lib/research/paper-eval";
+import {
+  runIsolatedRollingResearchEvaluation,
+  type RollingResearchRunResult,
+} from "@/functions/runtime-state.helpers";
 
 export interface PaperEvaluationRunResult {
   ok: boolean;
@@ -25,6 +29,7 @@ export interface PaperEvaluationRunResult {
   realMoneyExecutionEnabled: false;
   correctionVersion: typeof RESEARCH_CORRECTION_VERSION;
   correctionDeployedAtUtc: typeof RESEARCH_CORRECTION_DEPLOYED_AT_UTC;
+  rollingEvaluation: RollingResearchRunResult | null;
   error: string | null;
 }
 
@@ -148,6 +153,29 @@ export async function runAutomatedPaperEvaluation(
     issuedCount = inserted?.length ?? 0;
   }
 
+  // Step 4: Advance isolated persistent rolling states & emit separate `paper_rolling_exp` predictions.
+  // Fault-isolated so experimental rolling evaluation can never impact `paper_auto` or `model_configs`.
+  let rollingEvaluation: RollingResearchRunResult | null = null;
+  try {
+    rollingEvaluation = await runIsolatedRollingResearchEvaluation(sb, {
+      models,
+      sortedDraws,
+      nowMs,
+    });
+  } catch (rollErr) {
+    rollingEvaluation = {
+      ok: false,
+      runMode: "paper_rolling_exp",
+      resolvedCount: 0,
+      issuedCount: 0,
+      targetPeriod: null,
+      modelsSynced: [],
+      baselinesPreserved: true,
+      realMoneyExecutionEnabled: false,
+      error: rollErr instanceof Error ? rollErr.message : "Rolling state evaluation error",
+    };
+  }
+
   return {
     ok: true,
     resolvedCount,
@@ -163,6 +191,7 @@ export async function runAutomatedPaperEvaluation(
     realMoneyExecutionEnabled: false,
     correctionVersion: RESEARCH_CORRECTION_VERSION,
     correctionDeployedAtUtc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+    rollingEvaluation,
     error: null,
   };
 }

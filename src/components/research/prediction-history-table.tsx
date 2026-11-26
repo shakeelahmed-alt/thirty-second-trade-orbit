@@ -18,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatPkt } from "@/lib/research/metrics";
+import { formatPredictionScore } from "@/lib/research/calibration";
 import {
   filterPredictionHistory,
   MODEL_SHORT_NAMES,
@@ -202,6 +203,7 @@ export function PredictionHistoryTable({
                 <TableHead>PKT Time</TableHead>
                 <TableHead>Model</TableHead>
                 <TableHead>Prediction</TableHead>
+                <TableHead>Score</TableHead>
                 <TableHead>Actual Result</TableHead>
                 <TableHead className="text-right">Status</TableHead>
               </TableRow>
@@ -213,6 +215,7 @@ export function PredictionHistoryTable({
                     ? "Big"
                     : "Small"
                   : "Abstain";
+                const score = formatPredictionScore(p);
                 const actual = classified.actualSize
                   ? `${classified.actualSize === "big" ? "Big" : "Small"}${classified.actualNumber !== null ? ` (${classified.actualNumber})` : ""}`
                   : "Pending";
@@ -245,6 +248,12 @@ export function PredictionHistoryTable({
                       >
                         {pred}
                       </span>
+                    </TableCell>
+                    <TableCell
+                      title={score.detail}
+                      className="tabular-nums-mono whitespace-nowrap text-[11px] text-muted-foreground"
+                    >
+                      {score.display}
                     </TableCell>
                     <TableCell className="tabular-nums-mono text-xs">{actual}</TableCell>
                     <TableCell className="text-right">

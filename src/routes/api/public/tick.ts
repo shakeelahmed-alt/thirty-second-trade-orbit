@@ -60,6 +60,7 @@ export const Route = createFileRoute("/api/public/tick")({
                 realMoneyExecutionEnabled: false,
                 correctionVersion: RESEARCH_CORRECTION_VERSION,
                 correctionDeployedAtUtc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+                rollingEvaluation: null,
                 error: evalErr instanceof Error ? evalErr.message : "Paper evaluation error",
               };
             }

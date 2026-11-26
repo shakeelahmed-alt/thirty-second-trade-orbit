@@ -10,14 +10,16 @@ import {
 import type { DrawRow, SizeLabel } from "@/lib/models/types";
 
 export const PAPER_AUTO_RUN_MODE = "paper_auto" as const;
-export const RESEARCH_CORRECTION_VERSION = "lut-parity-v1.1" as const;
+export const RESEARCH_CORRECTION_VERSION = "rolling-cal-v1.2" as const;
 export const RESEARCH_CORRECTION_BASE_COMMIT = "233c82d" as const;
 export const RESEARCH_CORRECTION_DEPLOYED_AT_UTC = "2026-11-26T15:40:00Z" as const;
+
+export type AutomatedPaperRunMode = typeof PAPER_AUTO_RUN_MODE | "paper_rolling_exp";
 
 export interface ProspectivePredictionRow {
   prediction_id: string;
   model_id: string;
-  run_mode: typeof PAPER_AUTO_RUN_MODE;
+  run_mode: AutomatedPaperRunMode;
   period_number: string;
   issued_at_utc: string;
   predicted_size: SizeLabel | null;
@@ -86,6 +88,14 @@ export function buildPaperPredictionId(modelId: string, targetPeriod: string): s
   return `${PAPER_AUTO_RUN_MODE}:${modelId}:${targetPeriod}`;
 }
 
+export function buildRunModePredictionId(
+  runMode: AutomatedPaperRunMode,
+  modelId: string,
+  targetPeriod: string,
+): string {
+  return `${runMode}:${modelId}:${targetPeriod}`;
+}
+
 /**
  * Generates strictly prospective, read-only paper predictions for the next period.
  * Enforces pre-outcome wall-clock timing (nowMs < target endTimeMs) and unbroken
@@ -95,7 +105,9 @@ export function buildProspectivePaperPredictions(params: {
   models: ModelRecord[];
   sortedDraws: DrawRow[];
   nowMs: number;
+  runMode?: AutomatedPaperRunMode;
 }): ProspectiveBuildResult {
+  const runMode: AutomatedPaperRunMode = params.runMode ?? PAPER_AUTO_RUN_MODE;
   const contiguous = extractContiguousTail(params.sortedDraws);
   const latestDraw = contiguous[contiguous.length - 1];
   if (!latestDraw) {
@@ -157,9 +169,9 @@ export function buildProspectivePaperPredictions(params: {
           }
         : sig.details;
     rows.push({
-      prediction_id: buildPaperPredictionId(model.model_id, targetPeriod),
+      prediction_id: buildRunModePredictionId(runMode, model.model_id, targetPeriod),
       model_id: model.model_id,
-      run_mode: PAPER_AUTO_RUN_MODE,
+      run_mode: runMode,
       period_number: sig.period_number,
       issued_at_utc: issuedAtIso,
       predicted_size: sig.predicted_size,
