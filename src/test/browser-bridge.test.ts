@@ -1,13 +1,16 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_PREDICTION_AGE_MS,
   deriveMonitorPrediction,
+  deriveMonitorSignals,
   validatePeriodSync,
   type BridgePrediction,
 } from "@/lib/research/browser-bridge";
 import type { PredictionEvidence } from "@/lib/research/metrics";
+import { ORIGINAL_EXECUTION_MODELS } from "@/lib/research/paper-execution";
 
 const PERIOD = "20261126100050120";
 const OTHER_PERIOD = "20261126100050121";
@@ -24,6 +27,63 @@ function makePred(overrides: Partial<BridgePrediction> = {}): BridgePrediction {
 }
 
 describe("Read-only Chrome extension browser bridge", () => {
+  const rows = (): PredictionEvidence[] => ORIGINAL_EXECUTION_MODELS.map((model_id, i) => ({
+    id: `model-${i}`, model_id, run_mode: "paper_auto", period_number: PERIOD,
+    data_through_period: "20261126100050119",
+    issued_at_utc: new Date(PERIOD_START_MS + 1000).toISOString(),
+    predicted_size: i % 2 === 0 ? "big" : "small", abstained: i === 5,
+    actual_number: null, actual_size: null, hit: null, resolved_at_utc: null,
+  }));
+  const models = ORIGINAL_EXECUTION_MODELS.map((modelId) => ({ modelId, modelName: modelId }));
+  it("transmits all six independently without voting, including ABSTAIN", () => {
+    const signals = deriveMonitorSignals(rows(), models, PERIOD_START_MS + 5000);
+    expect(signals.map((s) => s.modelId)).toEqual([...ORIGINAL_EXECUTION_MODELS]);
+    expect(signals.map((s) => s.prediction?.signal)).toEqual(["BIG", "SMALL", "BIG", "SMALL", "BIG", "ABSTAIN"]);
+  });
+  it("withholds OBSERVED, stale and mismatched model periods without hiding other signals", () => {
+    const records = rows().map((p, i) => i === 0 ? { ...p, actual_number: 7 } :
+      i === 1 ? { ...p, period_number: OTHER_PERIOD } : p);
+    const signals = deriveMonitorSignals(records, models, PERIOD_START_MS + 5000);
+    expect(signals[0]?.prediction).toBeNull();
+    expect(signals[1]?.prediction).toBeNull();
+    expect(signals[2]?.prediction?.signal).toBe("BIG");
+    expect(deriveMonitorSignals(rows(), models, PERIOD_START_MS + 30000).every((m) => m.prediction === null)).toBe(true);
+  });
+  it("renders six independently validated overlay rows and STOP defeats in-flight background replies", () => {
+    const listeners: ((msg: { type: string; deskState?: unknown }) => void)[] = [];
+    const replies: ((reply: unknown) => void)[] = [];
+    document.body.innerHTML = `<main>WinGo 30s <span>${PERIOD}</span><button>BIG</button><button>SMALL</button></main>`;
+    Object.defineProperty(document.body, "innerText", { configurable: true, value: document.body.textContent });
+    const visible = vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+    try {
+      runInNewContext(readFileSync(resolve(process.cwd(), "extension/basant-overlay.js"), "utf8"), {
+        document, NodeFilter, MutationObserver,
+        Date: { now: () => PERIOD_START_MS + 5000, parse: Date.parse, UTC: Date.UTC },
+        window: { location: { href: "https://example.invalid/wingo/30s" }, setInterval: () => 1, clearInterval: () => {}, addEventListener: () => {} },
+        chrome: { runtime: { onMessage: { addListener: (fn: (msg: { type: string; deskState?: unknown }) => void) => listeners.push(fn) },
+          sendMessage: (_msg: unknown, callback: (reply: unknown) => void) => replies.push(callback) } },
+      });
+      const receive = listeners[0];
+      if (!receive) throw new Error("Expected existing extension listener");
+      const deskState = { active: true, modelId: "ALL", modelName: "ALL MODELS — AUTO",
+        modelSignals: deriveMonitorSignals(rows(), models, PERIOD_START_MS + 5000),
+      };
+      receive({ type: "UPDATE_MONITOR", deskState });
+      const hud = document.getElementById("wingo-quant-readonly-hud");
+      expect(hud?.querySelectorAll("strong")).toHaveLength(6);
+      expect(Array.from(hud?.querySelectorAll("strong") ?? []).map((el) => el.textContent)).toEqual([
+        " · BIG", " · SMALL", " · BIG", " · SMALL", " · BIG", " · ABSTAIN",
+      ]);
+      receive({ type: "STOP_MONITORING" });
+      expect(document.getElementById("wingo-quant-readonly-hud")).toBeNull();
+      replies.forEach((reply) => reply({ authorized: true, active: true, deskState }));
+      expect(document.getElementById("wingo-quant-readonly-hud")).toBeNull();
+    } finally {
+      visible.mockRestore();
+      Reflect.deleteProperty(document.body, "innerText");
+      document.body.innerHTML = "";
+    }
+  });
   it("accepts matching fresh period signals (BIG, SMALL, ABSTAIN)", () => {
     for (const signal of ["BIG", "SMALL", "ABSTAIN"] as const) {
       const res = validatePeriodSync(true, PERIOD, makePred({ signal }), PERIOD_START_MS + 10_000);

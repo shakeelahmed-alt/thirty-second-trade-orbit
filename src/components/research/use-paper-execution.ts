@@ -68,6 +68,7 @@ function useIsolatedPaperExecution(userId: string | undefined, data: ResearchDat
           data.predictions,
           data.models.map((m) => m.model_id),
           Date.now(),
+          data.matchedDraws,
         ),
       );
     advance();

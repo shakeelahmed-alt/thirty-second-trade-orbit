@@ -9,6 +9,7 @@ let deskState = {
   modelId: null,
   modelName: null,
   prediction: null,
+  modelSignals: [],
   sentAtMs: 0,
 };
 
@@ -88,7 +89,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 
     if (msg.type === "DESK_STOP") {
-      deskState = { active: false, modelId: null, modelName: null, prediction: null, sentAtMs: Date.now() };
+      deskState = { active: false, modelId: null, modelName: null, prediction: null, modelSignals: [], sentAtMs: Date.now() };
       basantReport.syncState = "STOPPED";
       await broadcastToBasantTabs({ type: "STOP_MONITORING" });
       sendResponse(await buildStatusSnapshot());
@@ -102,6 +103,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         modelId: msg.modelId || null,
         modelName: msg.modelName || null,
         prediction: msg.prediction || null,
+        modelSignals: Array.isArray(msg.modelSignals) ? msg.modelSignals.slice(0, 6) : [],
         sentAtMs: typeof msg.sentAtMs === "number" ? msg.sentAtMs : Date.now(),
       };
       const authorized = await isPlatformAuthorized();

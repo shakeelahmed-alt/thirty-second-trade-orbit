@@ -1,3 +1,9 @@
+# ALL MODELS — AUTO
+
+- [x] Reuse isolated execution sessions for independent six-model admission, settlement, deduplication and gap-aware per-model statistics; default to ALL MODELS — AUTO.
+- [x] Extend the existing read-only Chrome bridge/overlay to six independent signals and refresh its downloadable ZIP (v1.1.0).
+- [x] Run 43 focused execution/bridge tests and signed-in START/STOP verification; two genuine executions settled after STOP with no new admissions, five other models abstained; desktop/mobile checked without overflow or runtime errors. Models, database and scheduler unchanged. Publication is not requested for this change; actual-site extension connectivity still requires platform authorization.
+
 # Read-only Chrome Manifest V3 browser monitor
 
 - [x] Build Manifest V3 extension under `extension/` with explicit platform authorization gate, read-only WinGo 30s period and BIG/SMALL control detection, strict period/staleness rejection, and immediate STOP teardown.

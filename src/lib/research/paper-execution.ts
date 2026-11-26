@@ -2,6 +2,16 @@ import { z } from "zod";
 import { parseWinGoPeriod } from "@/lib/live-ingestion";
 import type { PredictionEvidence } from "./metrics";
 
+export const ALL_MODELS_AUTO = "ALL";
+export const ORIGINAL_EXECUTION_MODELS = [
+  "wingo_30s_size_v1",
+  "wingo_30s_size_v2",
+  "wingo_30s_size_lut_agree_v0",
+  "wingo_30s_size_lut_rolling_v0",
+  "wingo_30s_size_accuracy_champion",
+  "wingo_30s_size_bayesian_order_mixture_v0",
+] as const;
+
 export const simulationSettingsSchema = z.object({
   opening: z.number().finite().nonnegative(),
   stake: z.number().finite().positive(),
@@ -200,6 +210,7 @@ export function advanceSimulation(
   records: PredictionEvidence[],
   models: string[],
   now: number,
+  knownOutcomes: Record<string, unknown> = {},
 ): Simulation {
   if (s.status === "EMERGENCY_STOP" || s.status === "DISCONNECTED" || !s.settings) return s;
   const settings = s.settings;
@@ -269,7 +280,9 @@ export function advanceSimulation(
     if (candidateKeys.has(key)) continue;
     candidateKeys.add(key);
     if (seen.has(key) || skippedKeys.has(key) || !models.includes(p.model_id)) continue;
-    if (settings.modelId && p.model_id !== settings.modelId) continue;
+    if (settings.modelId === ALL_MODELS_AUTO) {
+      if (!ORIGINAL_EXECUTION_MODELS.some((id) => id === p.model_id)) continue;
+    } else if (settings.modelId && p.model_id !== settings.modelId) continue;
     const period = parseWinGoPeriod(p.period_number),
       through = p.data_through_period ? parseWinGoPeriod(p.data_through_period) : null;
     const issued = Date.parse(p.issued_at_utc);
@@ -294,6 +307,8 @@ export function advanceSimulation(
       issued > now ||
       issued < Date.parse(s.admissionSince ?? s.started ?? nowIso) ||
       now >= period.endTimeMs ||
+      now < period.startTimeMs ||
+      knownOutcomes[p.period_number] != null ||
       p.resolved_at_utc ||
       p.actual_number != null ||
       p.actual_size != null ||
@@ -340,7 +355,9 @@ export function startVirtualSession(
   if (s.status === "ACTIVE" || s.entries.some((e) => e.status === "PENDING"))
     return { ...s, error: "Stop and settle pending executions before starting another session." };
   if (
-    !models.includes(modelId) ||
+    (modelId === ALL_MODELS_AUTO
+      ? !ORIGINAL_EXECUTION_MODELS.every((id) => models.includes(id))
+      : !models.includes(modelId)) ||
     !Number.isFinite(stake) ||
     stake <= 0 ||
     Math.abs(Math.round(stake * 100) - stake * 100) > 1e-8
@@ -349,7 +366,44 @@ export function startVirtualSession(
       ...s,
       error: "Choose an existing model and a positive amount with at most two decimals.",
     };
-  if (virtualAccount(s).available < stake + s.settings.deduction)
+  const required = (stake + s.settings.deduction) *
+    (modelId === ALL_MODELS_AUTO ? ORIGINAL_EXECUTION_MODELS.length : 1);
+  if (virtualAccount(s).available < required)
     return { ...s, error: "Insufficient available virtual funds." };
   return controlSimulation({ ...s, settings: { ...s.settings, modelId, stake } }, "ACTIVE", now);
+}
+
+// Statistics use only admitted executions, not retrospective research outcomes.
+export function modelExecutionStats(s: Simulation, modelId: string) {
+  const entries = s.entries.filter((e) => e.model === modelId);
+  const skipped = s.skipped.filter((e) => e.key.startsWith(`${modelId}:`));
+  const hits = entries.filter((e) => e.status === "HIT").length;
+  const misses = entries.filter((e) => e.status === "MISS").length;
+  const events = [
+    ...entries.map((e) => ({ period: e.period, status: e.status as string })),
+    ...skipped.map((e) => ({ period: e.key.slice(modelId.length + 1), status: "SKIPPED" })),
+  ].sort((a, b) => a.period.localeCompare(b.period));
+  let streak = 0;
+  let streakStatus: "HIT" | "MISS" | null = null;
+  let previousEnd: number | null = null;
+  for (const e of events) {
+    const period = parseWinGoPeriod(e.period);
+    if (!period || (e.status !== "HIT" && e.status !== "MISS")) {
+      streak = 0;
+      streakStatus = null;
+      previousEnd = null;
+      continue;
+    }
+    streak = previousEnd === period.startTimeMs && streakStatus === e.status ? streak + 1 : 1;
+    streakStatus = e.status;
+    previousEnd = period.endTimeMs;
+  }
+  return {
+    hits, misses,
+    pending: entries.filter((e) => e.status === "PENDING").length,
+    skipped: skipped.length,
+    accuracy: hits + misses > 0 ? (hits / (hits + misses)) * 100 : null,
+    streak, streakStatus,
+    profit: entries.reduce((sum, e) => sum + (e.profit ?? 0), 0),
+  };
 }

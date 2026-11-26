@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WinGo Quant Desk — Read-Only Monitor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Read-only WinGo 30s period sync and research signal overlay. No credentials, no auto-clicks, no wagers.",
   "permissions": ["storage"],
   "host_permissions": [

@@ -1,5 +1,6 @@
 import { parseWinGoPeriod } from "@/lib/live-ingestion";
 import type { PredictionEvidence } from "./metrics";
+import { ORIGINAL_EXECUTION_MODELS } from "./paper-execution";
 
 export const BRIDGE_CHANNEL = "WINGO_QUANT_BRIDGE_V1" as const;
 export const MAX_PREDICTION_AGE_MS = 45_000;
@@ -21,8 +22,24 @@ export type DeskStateMessage = {
   modelId: string | null;
   modelName: string | null;
   prediction: BridgePrediction | null;
+  modelSignals: ModelMonitorSignal[];
   sentAtMs: number;
 };
+
+export type ModelMonitorSignal = {
+  modelId: string;
+  modelName: string;
+  prediction: BridgePrediction | null;
+};
+
+export function deriveMonitorSignals(
+  predictions: PredictionEvidence[],
+  models: { modelId: string; modelName: string }[],
+  nowMs: number,
+): ModelMonitorSignal[] {
+  return models.filter((m) => ORIGINAL_EXECUTION_MODELS.some((id) => id === m.modelId))
+    .map((m) => ({ ...m, prediction: deriveMonitorPrediction(predictions, m.modelId, nowMs) }));
+}
 
 export type DeskStopMessage = {
   channel: typeof BRIDGE_CHANNEL;
@@ -63,7 +80,8 @@ export function validatePeriodSync(
   nowMs: number,
 ): SyncValidationResult {
   if (!active) return { ok: false, reason: "STOPPED" };
-  if (!gamePeriod || !parseWinGoPeriod(gamePeriod)) {
+  const period = gamePeriod ? parseWinGoPeriod(gamePeriod) : null;
+  if (!period) {
     return { ok: false, reason: "INVALID_PERIOD" };
   }
   if (!prediction || !parseWinGoPeriod(prediction.periodNumber)) {
@@ -75,7 +93,9 @@ export function validatePeriodSync(
   const issuedMs = Date.parse(prediction.issuedAtUtc);
   if (!Number.isFinite(issuedMs)) return { ok: false, reason: "STALE" };
   const ageMs = nowMs - issuedMs;
-  if (ageMs > MAX_PREDICTION_AGE_MS || ageMs < -MAX_FUTURE_DRIFT_MS) {
+  if (ageMs > MAX_PREDICTION_AGE_MS || ageMs < -MAX_FUTURE_DRIFT_MS ||
+      nowMs < period.startTimeMs || nowMs >= period.endTimeMs ||
+      issuedMs < period.startTimeMs || issuedMs >= period.endTimeMs) {
     return { ok: false, reason: "STALE" };
   }
   return { ok: true, signal: prediction.signal, periodNumber: prediction.periodNumber };
@@ -93,11 +113,16 @@ export function deriveMonitorPrediction(
   const latest = candidates[0];
   if (!latest) return null;
   const parsed = parseWinGoPeriod(latest.period_number);
+  const through = latest.data_through_period ? parseWinGoPeriod(latest.data_through_period) : null;
   const issuedMs = Date.parse(latest.issued_at_utc);
   if (!parsed || !Number.isFinite(issuedMs)) return null;
   // Reject predictions whose period has already closed or whose issuance is stale.
-  if (nowMs > parsed.endTimeMs || nowMs - issuedMs > MAX_PREDICTION_AGE_MS) return null;
-  if (issuedMs > nowMs + MAX_FUTURE_DRIFT_MS) return null;
+  if (nowMs >= parsed.endTimeMs || nowMs < parsed.startTimeMs ||
+      nowMs - issuedMs > MAX_PREDICTION_AGE_MS || issuedMs > nowMs ||
+      issuedMs < parsed.startTimeMs || issuedMs >= parsed.endTimeMs ||
+      !through || through.endTimeMs !== parsed.startTimeMs ||
+      latest.resolved_at_utc || latest.actual_number != null || latest.actual_size != null ||
+      latest.hit !== null) return null;
 
   const signal: MonitorSignalKind = latest.abstained
     ? "ABSTAIN"

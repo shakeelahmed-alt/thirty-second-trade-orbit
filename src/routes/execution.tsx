@@ -50,12 +50,20 @@ import {
 } from "@/components/research/model-status-data";
 import { formatPkt, pktDate } from "@/lib/research/metrics";
 import {
+  ALL_MODELS_AUTO,
+  ORIGINAL_EXECUTION_MODELS,
+  modelExecutionStats,
   controlSimulation,
   simulationSettingsSchema,
   startVirtualSession,
   virtualAccount,
   type Simulation,
 } from "@/lib/research/paper-execution";
+import { deriveMonitorSignals } from "@/lib/research/browser-bridge";
+
+const MONITOR_MODELS = ORIGINAL_EXECUTION_MODELS.map((modelId) => ({
+  modelId, modelName: MODEL_SHORT_NAMES[modelId] ?? modelId,
+}));
 
 export const Route = createFileRoute("/execution")({
   head: () => ({
@@ -90,7 +98,7 @@ function ExecutionPage() {
   const [stake, setStake] = useState("");
   const [winReturn, setWinReturn] = useState("");
   const [deduction, setDeduction] = useState("");
-  const [selectedModel, setSelectedModel] = useState("");
+  const [selectedModel, setSelectedModel] = useState(ALL_MODELS_AUTO);
   const [profitTarget, setProfitTarget] = useState("");
   const [lossLimit, setLossLimit] = useState("");
   const [duration, setDuration] = useState("");
@@ -102,7 +110,7 @@ function ExecutionPage() {
       setStake(String(s.stake));
       setWinReturn(String(s.winReturn));
       setDeduction(String(s.deduction));
-      setSelectedModel(s.modelId ?? "");
+      setSelectedModel(s.modelId ?? ALL_MODELS_AUTO);
       setProfitTarget(s.profitTarget === null ? "" : String(s.profitTarget));
       setLossLimit(s.lossLimit === null ? "" : String(s.lossLimit));
       setDuration(s.durationMinutes === null ? "" : String(s.durationMinutes));
@@ -117,8 +125,9 @@ function ExecutionPage() {
   const [page, setPage] = useState(1);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const account = useMemo(() => virtualAccount(session), [session]);
-  const activeModelId = session.settings?.modelId ?? (selectedModel || null);
-  const activeModelName = activeModelId
+  const activeModelId = session.status === "ACTIVE" || session.entries.some((e) => e.status === "PENDING")
+    ? (session.settings?.modelId ?? ALL_MODELS_AUTO) : selectedModel;
+  const activeModelName = activeModelId === ALL_MODELS_AUTO ? "ALL MODELS — AUTO" : activeModelId
     ? (MODEL_SHORT_NAMES[activeModelId] ??
       research.data?.models.find((m) => m.model_id === activeModelId)?.display_name ??
       activeModelId)
@@ -128,6 +137,7 @@ function ExecutionPage() {
     modelId: activeModelId,
     modelName: activeModelName,
     predictions: research.data?.predictions ?? [],
+    models: MONITOR_MODELS,
   });
   const downloadExtension = async () => {
     setDownloadError(null);
@@ -281,6 +291,7 @@ function ExecutionPage() {
                 <SelectValue placeholder="Select a model" />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={ALL_MODELS_AUTO}>ALL MODELS — AUTO</SelectItem>
                 {data.models.map((m) => (
                   <SelectItem key={m.model_id} value={m.model_id}>
                     {MODEL_SHORT_NAMES[m.model_id] ?? m.display_name}
@@ -358,6 +369,31 @@ function ExecutionPage() {
             <p className="mt-1 break-words font-mono text-lg font-semibold">{value}</p>
           </div>
         ))}
+      </section>
+
+      <section aria-label="Independent model execution" className="space-y-3 border-t border-border pt-4">
+        <h2 className="font-semibold">Independent model execution</h2>
+        <Table>
+          <TableHeader><TableRow>
+            {["Model", "Period", "Signal", "HIT", "MISS", "PENDING", "Skipped", "Accuracy", "Streak", "P/L"].map((label) =>
+              <TableHead key={label}>{label}</TableHead>)}
+          </TableRow></TableHeader>
+          <TableBody>
+            {deriveMonitorSignals(data.predictions, MONITOR_MODELS, Date.now()).map((m) => {
+              const stats = modelExecutionStats(session, m.modelId);
+              return <TableRow key={m.modelId}>
+                <TableCell className="whitespace-nowrap font-medium">{m.modelName}</TableCell>
+                <TableCell className="font-mono">{m.prediction?.periodNumber ?? "N/A"}</TableCell>
+                <TableCell>{m.prediction?.signal ?? "N/A"}</TableCell>
+                <TableCell>{stats.hits}</TableCell><TableCell>{stats.misses}</TableCell>
+                <TableCell>{stats.pending}</TableCell><TableCell>{stats.skipped}</TableCell>
+                <TableCell>{stats.accuracy === null ? "N/A" : `${stats.accuracy.toFixed(1)}%`}</TableCell>
+                <TableCell className="whitespace-nowrap">{stats.streakStatus ? `${stats.streakStatus} × ${stats.streak}` : "N/A"}</TableCell>
+                <TableCell className="whitespace-nowrap">{money(stats.profit)}</TableCell>
+              </TableRow>;
+            })}
+          </TableBody>
+        </Table>
       </section>
 
       <details open={!configured} className="border-t border-border pt-4">

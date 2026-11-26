@@ -3,12 +3,14 @@ import {
   BRIDGE_CHANNEL,
   HEARTBEAT_TIMEOUT_MS,
   deriveMonitorPrediction,
+  deriveMonitorSignals,
   isExtensionStatusMessage,
   type DeskStateMessage,
   type DeskStopMessage,
   type ExtensionStatusMessage,
 } from "@/lib/research/browser-bridge";
 import type { PredictionEvidence } from "@/lib/research/metrics";
+import { ALL_MODELS_AUTO } from "@/lib/research/paper-execution";
 
 export type BrowserBridgeState = {
   connected: boolean;
@@ -39,8 +41,9 @@ export function useBrowserBridge(params: {
   modelId: string | null;
   modelName: string | null;
   predictions: PredictionEvidence[];
+  models: { modelId: string; modelName: string }[];
 }) {
-  const { active, modelId, modelName, predictions } = params;
+  const { active, modelId, modelName, predictions, models } = params;
   const [status, setStatus] = useState<BrowserBridgeState>(DISCONNECTED_STATE);
 
   const sendStopNow = useCallback(() => {
@@ -64,10 +67,15 @@ export function useBrowserBridge(params: {
       modelId,
       modelName,
       prediction,
+      modelSignals: active ? deriveMonitorSignals(
+        predictions,
+        modelId === ALL_MODELS_AUTO ? models : models.filter((m) => m.modelId === modelId),
+        nowMs,
+      ) : [],
       sentAtMs: nowMs,
     };
     window.postMessage(msg, window.location.origin);
-  }, [active, modelId, modelName, predictions]);
+  }, [active, modelId, modelName, predictions, models]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

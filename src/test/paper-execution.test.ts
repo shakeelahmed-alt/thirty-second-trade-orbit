@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_MODELS_AUTO,
+  ORIGINAL_EXECUTION_MODELS,
+  modelExecutionStats,
   advanceSimulation,
   controlSimulation,
   emptySimulation,
@@ -63,6 +66,84 @@ const resolve = (s: Simulation, hit: boolean) =>
   );
 
 describe("isolated virtual paper execution", () => {
+  const allModels = [...ORIGINAL_EXECUTION_MODELS];
+  const allSignals = () => allModels.map((model_id, i) => prediction({
+    id: `all-${i}`, model_id, predicted_size: i % 2 === 0 ? "big" : "small",
+  }));
+  const startAll = (stake = 10) => startVirtualSession(
+    { ...emptySimulation(), settings }, ALL_MODELS_AUTO, stake, allModels, start,
+  );
+  it("one START selects all six originals and retains the manually entered per-model amount", () => {
+    const s = startAll(5);
+    expect(s.status).toBe("ACTIVE");
+    expect(s.settings?.modelId).toBe(ALL_MODELS_AUTO);
+    const admitted = advanceSimulation(s, allSignals(), allModels, start + 2000);
+    expect(admitted.entries.map((e) => e.model).sort()).toEqual([...allModels].sort());
+    expect(admitted.entries.map((e) => e.stake)).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(admitted.entries.map((e) => e.prediction)).toEqual(["big", "small", "big", "small", "big", "small"]);
+  });
+  it("ALL mode never admits an additional model or starts with missing original configurations", () => {
+    const s = advanceSimulation(startAll(), [...allSignals(), prediction({ id: "extra", model_id: "extra" })],
+      [...allModels, "extra"], start + 2000);
+    expect(s.entries).toHaveLength(6);
+    expect(s.entries.some((e) => e.model === "extra")).toBe(false);
+    expect(startVirtualSession({ ...emptySimulation(), settings }, ALL_MODELS_AUTO, 10,
+      allModels.slice(0, 5), start).status).toBe("STOPPED");
+  });
+  it("ALL mode skips ABSTAIN independently while other models execute", () => {
+    const rows = allSignals().map((p, i) => i === 0 ? { ...p, abstained: true } : p);
+    const s = advanceSimulation(startAll(), rows, allModels, start + 2000);
+    expect(s.entries).toHaveLength(5);
+    expect(modelExecutionStats(s, model).skipped).toBe(1);
+    expect(modelExecutionStats(s, model).pending).toBe(0);
+  });
+  it("skips OBSERVED results known from the genuine matched draw cache", () => {
+    const s = advanceSimulation(startAll(), allSignals(), allModels, start + 2000,
+      { "20261126100050002": { result_number: 7 } });
+    expect(s.entries).toHaveLength(0);
+    expect(s.skipped).toHaveLength(6);
+  });
+  it("ALL mode rejects stale and mismatched-period signals for every model", () => {
+    expect(advanceSimulation(startAll(), allSignals(), allModels, start + 30000).entries).toHaveLength(0);
+    const mismatched = allSignals().map((p) => ({ ...p, period_number: "20261126100050003" }));
+    expect(advanceSimulation(startAll(), mismatched, allModels, start + 2000).entries).toHaveLength(0);
+  });
+  it("deduplicates every model-period across repeated background processing", () => {
+    const rows = [...allSignals(), ...allSignals().map((p) => ({ ...p, id: `duplicate-${p.id}` }))];
+    const admitted = advanceSimulation(startAll(), rows, allModels, start + 2000);
+    expect(advanceSimulation(admitted, rows, allModels, start + 3000).entries).toHaveLength(6);
+    expect(new Set(admitted.entries.map((e) => e.key)).size).toBe(6);
+  });
+  it("one STOP blocks every model in subsequent background ticks and resolves existing pending entries", () => {
+    const stopped = controlSimulation(advanceSimulation(startAll(), allSignals(), allModels, start + 2000),
+      "STOPPED", start + 3000);
+    const newRows = allSignals().map((p) => ({ ...p, id: `next-${p.id}`,
+      period_number: "20261126100050003", data_through_period: "20261126100050002",
+      issued_at_utc: new Date(start + 31000).toISOString() }));
+    const settledRows = allSignals().map((p) => ({ ...p, actual_number: 7, actual_size: "big",
+      hit: p.predicted_size === "big", resolved_at_utc: new Date(start + 31000).toISOString() }));
+    const settled = advanceSimulation(stopped, [...settledRows, ...newRows], allModels, start + 32000);
+    expect(settled.status).toBe("STOPPED");
+    expect(settled.entries).toHaveLength(6);
+    expect(settled.entries.filter((e) => e.status === "PENDING")).toHaveLength(0);
+    expect(settled.entries.filter((e) => e.status === "HIT")).toHaveLength(3);
+    expect(settled.entries.filter((e) => e.status === "MISS")).toHaveLength(3);
+    expect(advanceSimulation(settled, newRows, allModels, start + 33000).entries).toHaveLength(6);
+    expect(modelExecutionStats(settled, model)).toMatchObject({ hits: 1, misses: 0, pending: 0, accuracy: 100, streak: 1, streakStatus: "HIT" });
+    expect(modelExecutionStats(settled, "wingo_30s_size_v2")).toMatchObject({ hits: 0, misses: 1, pending: 0, accuracy: 0, streak: 1, streakStatus: "MISS" });
+  });
+  it("keeps model accuracy N/A until settlement and bounds streaks by missing periods and skips", () => {
+    const pending = advanceSimulation(startAll(), allSignals(), allModels, start + 2000);
+    expect(modelExecutionStats(pending, model)).toMatchObject({ hits: 0, misses: 0, pending: 1, accuracy: null });
+    const entry = pending.entries.find((e) => e.model === model);
+    if (!entry) throw new Error("Expected original model admission");
+    const hit = { ...entry, status: "HIT" as const, profit: 7 };
+    const second = { ...hit, key: `${model}:20261126100050003`, period: "20261126100050003" };
+    const consecutive = { ...pending, entries: [hit, second] };
+    expect(modelExecutionStats(consecutive, model).streak).toBe(2);
+    expect(modelExecutionStats({ ...pending, entries: [hit, { ...second, period: "20261126100050004" }] }, model).streak).toBe(1);
+    expect(modelExecutionStats({ ...consecutive, skipped: [{ key: `${model}:20261126100050004`, predictionId: "skip", time: new Date(start).toISOString(), reason: "Model abstained" }] }, model).streak).toBe(0);
+  });
   it("blocks every withdrawal until pending executions have settled after STOP", () => {
     const stopped = controlSimulation(
       advanceSimulation(session(), [prediction()], [model], start + 2000),

@@ -60,6 +60,7 @@
             modelId: data.modelId || null,
             modelName: data.modelName || null,
             prediction: data.prediction || null,
+            modelSignals: Array.isArray(data.modelSignals) ? data.modelSignals : [],
             sentAtMs: data.sentAtMs || Date.now(),
           },
           (response) => {

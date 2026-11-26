@@ -11,6 +11,7 @@
   let observer = null;
   let heartbeatTimer = null;
   let lastDetectedPeriod = null;
+  let monitoringGeneration = 0;
 
   function isWinGo30sPage() {
     const href = (window.location.href || "").toLowerCase();
@@ -63,6 +64,13 @@
     if (!detectedPeriod) {
       return { syncState: "WAITING", badge: "WAITING", detail: "Open WinGo 30s to sync period." };
     }
+    if (Array.isArray(deskState.modelSignals) && deskState.modelSignals.length) {
+      const results = deskState.modelSignals.map((m) => evaluateSync(detectedPeriod, {
+        active: deskState.active, prediction: m.prediction,
+      }));
+      // Connection health only, never a combined prediction or majority vote.
+      return results.find((r) => r.syncState === "MATCHED") || results[0];
+    }
     const pred = deskState.prediction;
     if (!pred || !pred.periodNumber) {
       return { syncState: "WAITING", badge: "WAITING", detail: "Waiting for next paper_auto signal." };
@@ -76,7 +84,13 @@
     }
     const issuedMs = Date.parse(pred.issuedAtUtc);
     const ageMs = Date.now() - issuedMs;
-    if (!Number.isFinite(issuedMs) || ageMs > MAX_PREDICTION_AGE_MS || ageMs < -MAX_FUTURE_DRIFT_MS) {
+    const parts = detectedPeriod.match(/^(20\d{2})(\d{2})(\d{2})10005(\d{4})$/);
+    const endMs = parts ? Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])) + Number(parts[4]) * 30000 : NaN;
+    if (!Number.isFinite(issuedMs) || !Number.isFinite(endMs) ||
+        Date.now() >= endMs || Date.now() < endMs - 30000 ||
+        issuedMs < endMs - 30000 || issuedMs >= endMs ||
+        ageMs > MAX_PREDICTION_AGE_MS || ageMs < -MAX_FUTURE_DRIFT_MS ||
+        !["BIG", "SMALL", "ABSTAIN"].includes(pred.signal)) {
       return {
         syncState: "STALE",
         badge: "STALE",
@@ -149,10 +163,30 @@
     footer.className = "wq-footer";
     footer.textContent = `${controlText} · Manual play only`;
 
-    hud.append(header, meta, sigBox, detail, footer);
+    hud.append(header, meta);
+    if (Array.isArray(deskState.modelSignals) && deskState.modelSignals.length) {
+      for (const model of deskState.modelSignals) {
+        const result = evaluateSync(detectedPeriod, { active: deskState.active, prediction: model.prediction });
+        const row = document.createElement("div");
+        row.className = "wq-meta";
+        const label = document.createElement("span");
+        label.textContent = model.modelName || model.modelId;
+        const signal = document.createElement("strong");
+        signal.className = result.syncState === "MATCHED"
+          ? result.badge === "BIG" ? "wq-sig-big" : result.badge === "SMALL" ? "wq-sig-small" : "wq-sig-abstain"
+          : "wq-sig-warn";
+        signal.textContent = ` · ${result.badge}`;
+        row.append(label, signal);
+        hud.append(row);
+      }
+    } else {
+      hud.append(sigBox, detail);
+    }
+    hud.append(footer);
   }
 
   function stopMonitoringImmediately() {
+    monitoringGeneration += 1;
     activeDeskState = null;
     if (observer) {
       observer.disconnect();
@@ -162,9 +196,10 @@
   }
 
   function scanAndSync() {
+    const generation = monitoringGeneration;
     const winGo = isWinGo30sPage();
-    const detectedPeriod = detectPeriodNumber();
     const controls = detectVisibleBigSmallControls();
+    const detectedPeriod = winGo && controls.big && controls.small ? detectPeriodNumber() : null;
     lastDetectedPeriod = detectedPeriod;
 
     const evalResult = evaluateSync(detectedPeriod, activeDeskState);
@@ -184,6 +219,7 @@
           syncState: evalResult.syncState,
         },
         (reply) => {
+          if (generation !== monitoringGeneration) return;
           if (chrome.runtime.lastError || !reply) return;
           if (!reply.authorized || !reply.active || !reply.deskState) {
             stopMonitoringImmediately();
