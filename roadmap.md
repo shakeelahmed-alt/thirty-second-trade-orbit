@@ -1,9 +1,14 @@
+# Targeted Execution Desk cleanup and publication
+
+- [x] Remove virtual withdrawal interface, demo account display and Basant onboarding guide; preserve existing START/STOP, required execution settings, history and emergency safeguards.
+- [ ] Publish current Execution Desk using existing verification evidence; no repeated tests or backend changes.
+
 # Execution Desk simplification
 
 - [x] Simplify to model/amount, prominent START/STOP, live counters, and pending-settlement withdrawal gate; preserve user-configured account assumptions without invented provider rates.
 - [x] Keep browser simulation running across app pages with existing components; active/pending sessions refresh evidence every 10 seconds, idle views every 30 seconds; cloud scheduler unchanged.
 - [x] Verify changed execution behavior: 26 focused tests passed, signed-in desktop/550px checks without overflow/errors, genuine selected-model admission stayed pending after STOP, settled HIT automatically, then virtual withdrawal read back balance 76 VU and trading profit 1 VU.
-- [ ] Closed-browser virtual simulation waits for the user's background-operation choice and separate persistent-session approval; existing cloud paper_auto evaluation remains operational.
+- Closed-browser simulation is outside the approved cleanup scope; existing cloud paper_auto evaluation remains operational.
 
 # Simulation-only execution completion
 
@@ -12,8 +17,8 @@
 - [x] Reuse paper_auto evidence in an isolated browser virtual account and filterable execution ledger.
 - [x] Add explicit financial assumptions, simulation controls, deduplication and pre-outcome admission safeguards; user values remain configurable, without assumed provider rates.
 - [x] Run focused simulation tests (13 passed), existing paper evaluation tests (4 passed), and signed-in desktop/mobile checks: 5 fresh virtual entries, 2 real-outcome settlements, all controls worked, zero overflow/runtime errors/external wagers.
-- [ ] Continuous cloud virtual-account execution: requires separate approval for persistent backend state; existing paper_auto scheduler remains unchanged.
-- [ ] Publish the simulation dashboard: not requested in this phase.
+- Continuous cloud virtual-account execution is outside the approved cleanup scope; existing paper_auto scheduler remains unchanged.
+- Publication is covered by the current targeted cleanup task above.
 
 # Production finalization
 

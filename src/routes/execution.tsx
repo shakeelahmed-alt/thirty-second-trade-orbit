@@ -44,7 +44,6 @@ import {
   simulationSettingsSchema,
   startVirtualSession,
   virtualAccount,
-  withdrawVirtual,
   type Simulation,
 } from "@/lib/research/paper-execution";
 
@@ -85,7 +84,6 @@ function ExecutionPage() {
   const [profitTarget, setProfitTarget] = useState("");
   const [lossLimit, setLossLimit] = useState("");
   const [duration, setDuration] = useState("");
-  const [withdrawal, setWithdrawal] = useState("");
   useEffect(() => {
     if (!ready) return;
     const s = session.settings;
@@ -136,8 +134,6 @@ function ExecutionPage() {
     current = Math.min(page, pages);
   const pending = session.entries.filter((e) => e.status === "PENDING").length;
   const locked = session.status === "ACTIVE" || pending > 0;
-  const canWithdraw =
-    ready && session.status === "STOPPED" && pending === 0 && Boolean(session.settings);
   const changeStatus = (status: Simulation["status"]) => {
     void transaction((prev) => controlSimulation(prev, status, Date.now()));
   };
@@ -198,7 +194,7 @@ function ExecutionPage() {
         <div>
           <h1 className="text-2xl font-semibold">Paper Execution</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            Isolated virtual account · genuine paper_auto evidence · PKT
+            Research execution · genuine paper_auto evidence · PKT
           </p>
         </div>
         <Badge variant="destructive">
@@ -309,62 +305,11 @@ function ExecutionPage() {
         ))}
       </section>
 
-      <section aria-label="Virtual withdrawals" className="space-y-3 border-t border-border pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">Virtual Withdrawal</h2>
-          <span className="text-xs text-muted-foreground">
-            Available: {configured ? money(account.available) : "N/A"}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1 space-y-1">
-            <Label htmlFor="virtual-withdrawal">Virtual withdrawal amount (VU)</Label>
-            <Input
-              id="virtual-withdrawal"
-              type="number"
-              min="0.01"
-              step="0.01"
-              value={withdrawal}
-              onChange={(e) => setWithdrawal(e.target.value)}
-              disabled={!canWithdraw}
-            />
-          </div>
-          <Button
-            variant="outline"
-            disabled={!canWithdraw || !withdrawal.trim()}
-            onClick={() => {
-              const id = crypto.randomUUID();
-              void transaction((s) => withdrawVirtual(s, Number(withdrawal), Date.now(), id));
-            }}
-          >
-            Withdraw Virtual Units
-          </Button>
-        </div>
-        <p role="status" className="text-xs text-muted-foreground">
-          {session.status === "STOPPED" && pending > 0
-            ? "Settling pending executions before virtual withdrawal is enabled."
-            : session.status === "STOPPED"
-              ? "Virtual units only. No money is transferred."
-              : "Virtual withdrawal is available after STOP and settlement."}
-        </p>
-        {session.withdrawals.at(-1) && (
-          <p className="text-xs text-status-running">
-            Last virtual withdrawal: {money(session.withdrawals.at(-1)?.amount ?? null)} ·{" "}
-            {formatPkt(session.withdrawals.at(-1)?.time ?? null, true)}
-          </p>
-        )}
-      </section>
-
       <details open={!configured} className="border-t border-border pt-4">
         <summary className="cursor-pointer text-sm font-medium">
-          Account assumptions &amp; safeguards
+          Execution settings &amp; safeguards
         </summary>
         <div className="mt-4 space-y-4">
-          <p className="text-xs text-muted-foreground">
-            {configured
-              ? `Virtual scenario: opening ${money(configured.opening)}, total win return ${configured.winReturn}× stake, deduction ${money(configured.deduction)}. Not verified provider rates.`
-              : "One-time virtual account assumptions required. No starting funds, payouts or deductions are assumed."}
-          </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {[
               ["Opening balance (VU)", opening, setOpening],
