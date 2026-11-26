@@ -6,7 +6,22 @@ import {
   type PredictionEvidence,
 } from "@/lib/research/metrics";
 import { parseWinGoPeriod } from "@/lib/live-ingestion";
+import {
+  FRESH_EVALUATION_BOUNDARY,
+  isInFreshEvaluationWindow,
+  type AutomatedPaperRunMode,
+  type EvaluationBoundary,
+} from "@/lib/research/paper-eval";
 import type { StatusTone } from "./status-badge";
+
+export type EvaluationWindowScope = "fresh" | "previous" | "all";
+export type PaperTrackScope = AutomatedPaperRunMode;
+
+export interface PaperStatusOptions {
+  runMode?: PaperTrackScope;
+  window?: EvaluationWindowScope;
+  boundary?: Pick<EvaluationBoundary, "startPeriod" | "startUtc">;
+}
 
 export interface MatchedDrawOutcome {
   result_number: number;
@@ -169,10 +184,20 @@ export function paperStatusData(
   predictions: PredictionEvidence[],
   modelId?: string,
   matchedDraws?: Record<string, MatchedDrawOutcome>,
+  options?: PaperStatusOptions,
 ) {
+  const runMode: PaperTrackScope = options?.runMode ?? "paper_auto";
+  const windowScope: EvaluationWindowScope = options?.window ?? "all";
+  const boundary = options?.boundary ?? FRESH_EVALUATION_BOUNDARY;
   const seen = new Set<string>();
   const issued = predictions
-    .filter((p) => p.run_mode === "paper_auto" && (!modelId || p.model_id === modelId))
+    .filter((p) => {
+      if (p.run_mode !== runMode) return false;
+      if (modelId && p.model_id !== modelId) return false;
+      if (windowScope === "fresh" && !isInFreshEvaluationWindow(p, boundary)) return false;
+      if (windowScope === "previous" && isInFreshEvaluationWindow(p, boundary)) return false;
+      return true;
+    })
     .sort((a, b) => a.issued_at_utc.localeCompare(b.issued_at_utc) || a.id.localeCompare(b.id))
     .filter((p) => {
       const key = `${p.model_id}:${p.period_number}`;
@@ -308,6 +333,7 @@ export interface PredictionHistoryFilters {
   track: string;
   status: string;
   date: string;
+  epoch?: EvaluationWindowScope;
 }
 
 export function filterPredictionHistory(
@@ -315,6 +341,7 @@ export function filterPredictionHistory(
   matchedDraws: Record<string, MatchedDrawOutcome> | undefined,
   filters: PredictionHistoryFilters,
 ) {
+  const epoch: EvaluationWindowScope = filters.epoch ?? "all";
   return [...predictions]
     .sort(
       (a, b) =>
@@ -341,6 +368,8 @@ export function filterPredictionHistory(
         return false;
       if (filters.status !== "all" && classified.status !== filters.status) return false;
       if (filters.date && datePkt !== filters.date) return false;
+      if (epoch === "fresh" && !isInFreshEvaluationWindow(prediction)) return false;
+      if (epoch === "previous" && isInFreshEvaluationWindow(prediction)) return false;
       return true;
     });
 }

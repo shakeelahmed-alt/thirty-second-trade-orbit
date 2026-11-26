@@ -164,4 +164,74 @@ describe("Frontend paper status evidence", () => {
     );
     expect(historicalOnly.map((r) => r.prediction.run_mode)).toEqual(["paper_frozen"]);
   });
+
+  it("separates fresh vs previous performance and keeps frozen and rolling tracks independent", () => {
+    const prevFrozenMiss: PredictionEvidence = {
+      ...row(2213, false, false),
+      id: "prev-frozen-miss",
+      model_id: "wingo_30s_size_lut_rolling_v0",
+      period_number: "20261126100052213",
+      issued_at_utc: "2026-11-26T18:26:01.000Z",
+      data_through_period: "20261126100052212",
+      resolved_at_utc: "2026-11-26T18:27:01.000Z",
+    };
+    const freshFrozenHit: PredictionEvidence = {
+      ...row(2215, true, false),
+      id: "fresh-frozen-hit",
+      model_id: "wingo_30s_size_lut_rolling_v0",
+      period_number: "20261126100052215",
+      issued_at_utc: "2026-11-26T18:27:01.000Z",
+      data_through_period: "20261126100052214",
+      resolved_at_utc: "2026-11-26T18:28:01.000Z",
+    };
+    const freshFrozenObs: PredictionEvidence = {
+      ...row(2217, null, true),
+      id: "fresh-frozen-obs",
+      model_id: "wingo_30s_size_lut_rolling_v0",
+      period_number: "20261126100052217",
+      issued_at_utc: "2026-11-26T18:28:01.000Z",
+      data_through_period: "20261126100052216",
+      resolved_at_utc: "2026-11-26T18:29:01.000Z",
+    };
+    const freshRollingMiss: PredictionEvidence = {
+      ...freshFrozenHit,
+      id: "fresh-rolling-miss",
+      run_mode: "paper_rolling_exp",
+      hit: false,
+    };
+    const all = [prevFrozenMiss, freshFrozenHit, freshFrozenObs, freshRollingMiss];
+
+    const freshFrozen = paperStatusData(all, "wingo_30s_size_lut_rolling_v0", undefined, {
+      runMode: "paper_auto",
+      window: "fresh",
+    });
+    const prevFrozen = paperStatusData(all, "wingo_30s_size_lut_rolling_v0", undefined, {
+      runMode: "paper_auto",
+      window: "previous",
+    });
+    const freshRolling = paperStatusData(all, "wingo_30s_size_lut_rolling_v0", undefined, {
+      runMode: "paper_rolling_exp",
+      window: "fresh",
+    });
+
+    expect(freshFrozen.hits).toBe(1);
+    expect(freshFrozen.incorrect).toBe(0);
+    expect(freshFrozen.observed).toBe(1);
+    expect(prevFrozen.hits).toBe(0);
+    expect(prevFrozen.incorrect).toBe(1);
+    expect(freshRolling.hits).toBe(0);
+    expect(freshRolling.incorrect).toBe(1);
+
+    // History filter preserves both windows cleanly
+    expect(
+      filterPredictionHistory(all, {}, { modelId: "all", track: "paper_auto", status: "all", date: "", epoch: "fresh" }).map(
+        (r) => r.prediction.id,
+      ),
+    ).toEqual(["fresh-frozen-obs", "fresh-frozen-hit"]);
+    expect(
+      filterPredictionHistory(all, {}, { modelId: "all", track: "paper_auto", status: "all", date: "", epoch: "previous" }).map(
+        (r) => r.prediction.id,
+      ),
+    ).toEqual(["prev-frozen-miss"]);
+  });
 });

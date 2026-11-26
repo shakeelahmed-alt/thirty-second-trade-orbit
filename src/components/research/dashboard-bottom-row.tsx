@@ -18,11 +18,14 @@ import {
 } from "@/components/ui/table";
 import { formatPct } from "@/components/signal-badges";
 import type { getLiveDataStatus } from "@/functions/wingo.functions";
+import { FRESH_EVALUATION_START_PERIOD, isInFreshEvaluationWindow } from "@/lib/research/paper-eval";
 import {
   classifyPredictionStatus,
   MODEL_SHORT_NAMES,
   paperStatusData,
+  type EvaluationWindowScope,
   type MatchedDrawOutcome,
+  type PaperTrackScope,
 } from "./model-status-data";
 import { StatusBadge, statusToneClass, type StatusTone } from "./status-badge";
 import type { ResearchData } from "./use-research";
@@ -31,12 +34,29 @@ export function DashboardBottomRow({
   predictions,
   matchedDraws,
   health,
+  windowScope = "all",
+  trackScope = "paper_auto",
 }: {
   predictions: ResearchData["predictions"];
   matchedDraws?: Record<string, MatchedDrawOutcome>;
   health: Awaited<ReturnType<typeof getLiveDataStatus>> | null;
+  windowScope?: EvaluationWindowScope;
+  trackScope?: PaperTrackScope;
 }) {
-  const overall = paperStatusData(predictions, undefined, matchedDraws);
+  const overall = paperStatusData(predictions, undefined, matchedDraws, {
+    runMode: trackScope,
+    window: windowScope,
+  });
+  const overallAll = paperStatusData(predictions, undefined, matchedDraws, {
+    runMode: trackScope,
+    window: "all",
+  });
+  const counterpartScope: EvaluationWindowScope =
+    windowScope === "fresh" ? "previous" : "fresh";
+  const counterpart = paperStatusData(predictions, undefined, matchedDraws, {
+    runMode: trackScope,
+    window: counterpartScope,
+  });
   const d = health?.authorized ? health : null;
 
   // Show newest active directional predictions (HIT/MISS/PREDICTED) first so outcomes are visible at a glance.
@@ -45,11 +65,14 @@ export function DashboardBottomRow({
       b.period_number.localeCompare(a.period_number) ||
       b.issued_at_utc.localeCompare(a.issued_at_utc),
   );
-  const paperRows = sortedAll.filter((p) => p.run_mode === "paper_auto");
+  const paperRows = sortedAll.filter((p) => {
+    if (p.run_mode !== trackScope) return false;
+    if (windowScope === "fresh") return isInFreshEvaluationWindow(p);
+    if (windowScope === "previous") return !isInFreshEvaluationWindow(p);
+    return true;
+  });
   const directionalPaper = paperRows.filter((p) => !p.abstained);
-  const recentFive = (
-    directionalPaper.length ? directionalPaper : paperRows.length ? paperRows : sortedAll
-  ).slice(0, 5);
+  const recentFive = (directionalPaper.length ? directionalPaper : paperRows).slice(0, 5);
 
   const pct = overall.accuracy === null ? 0 : Math.round(overall.accuracy * 1000) / 10;
   const radius = 44;
@@ -59,11 +82,14 @@ export function DashboardBottomRow({
 
   const recentPaper = Boolean(
     d?.dataFreshness === "fresh" &&
-      overall.updatedAt &&
+      overallAll.updatedAt &&
       d.latestDrawnAt &&
-      Math.abs(Date.parse(d.latestDrawnAt) - Date.parse(overall.updatedAt)) <= 180000,
+      Math.abs(Date.parse(d.latestDrawnAt) - Date.parse(overallAll.updatedAt)) <= 180000,
   );
   const liveActive = Boolean(d?.connectionStatus === "connected" && d?.dataFreshness === "fresh");
+  const scopeTitle =
+    windowScope === "fresh" ? "Fresh" : windowScope === "previous" ? "Previous" : "All-Time";
+  const trackTitle = trackScope === "paper_rolling_exp" ? "Rolling" : "Frozen";
 
   const activities: { label: string; state: string; tone: StatusTone; icon: typeof CheckCircle2 }[] =
     [
@@ -75,8 +101,8 @@ export function DashboardBottomRow({
       },
       {
         label: "Paper Evaluation",
-        state: recentPaper ? "Active" : overall.issued ? "Recorded" : "Idle",
-        tone: recentPaper ? "running" : overall.issued ? "predicted" : "abstain",
+        state: recentPaper ? "Active" : overallAll.issued ? "Recorded" : "Idle",
+        tone: recentPaper ? "running" : overallAll.issued ? "predicted" : "abstain",
         icon: CheckCircle2,
       },
       {
@@ -110,7 +136,9 @@ export function DashboardBottomRow({
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Target className="h-4 w-4 text-status-observed" />
-            <h2 className="text-sm font-semibold">Overall Performance (Paper Auto)</h2>
+            <h2 className="text-sm font-semibold">
+              Overall ({scopeTitle} · {trackTitle})
+            </h2>
           </div>
           <span className="font-mono text-[10px] text-muted-foreground">
             Cov {overall.coverage === null ? "N/A" : formatPct(overall.coverage, 1)}
@@ -186,13 +214,23 @@ export function DashboardBottomRow({
             ? `${formatPct(overall.ci.low, 1)} – ${formatPct(overall.ci.high, 1)} (n=${overall.bets})`
             : "Awaiting scored predictions"}
         </p>
+        <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+          {counterpartScope === "previous"
+            ? `Previous (<${FRESH_EVALUATION_START_PERIOD.slice(-4)}): `
+            : `Fresh (≥${FRESH_EVALUATION_START_PERIOD.slice(-4)}): `}
+          {counterpart.accuracy === null
+            ? `N/A (${counterpart.issued} issued)`
+            : `${formatPct(counterpart.accuracy, 1)} · ${counterpart.hits} HIT / ${counterpart.incorrect} MISS (n=${counterpart.bets})`}
+        </p>
       </div>
 
       <div className="desk-panel min-w-0 rounded-xl p-4 lg:col-span-5">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold">Prediction History (Recent 5)</h2>
+            <h2 className="text-sm font-semibold">
+              Recent 5 ({scopeTitle} · {trackTitle})
+            </h2>
           </div>
           <Link
             to="/predictions"
@@ -205,7 +243,7 @@ export function DashboardBottomRow({
 
         {recentFive.length === 0 ? (
           <p className="py-8 text-center text-xs text-muted-foreground">
-            No prediction records found in database yet.
+            No {scopeTitle.toLowerCase()} {trackScope} predictions recorded yet.
           </p>
         ) : (
           <div className="overflow-x-auto">

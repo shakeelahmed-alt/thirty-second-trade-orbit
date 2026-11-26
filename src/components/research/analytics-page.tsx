@@ -45,6 +45,11 @@ import {
 } from "@/lib/research/metrics";
 import { computeCalibrationMetrics } from "@/lib/research/calibration";
 import { parseWinGoPeriod } from "@/lib/live-ingestion";
+import {
+  FRESH_EVALUATION_START_PERIOD,
+  isInFreshEvaluationWindow,
+} from "@/lib/research/paper-eval";
+import type { EvaluationWindowScope } from "./model-status-data";
 import { ResearchHeading } from "./model-summaries";
 import { EvaluationTable } from "./evaluation-table";
 export function AnalyticsPage({ streaks = false }: { streaks?: boolean }) {
@@ -52,6 +57,7 @@ export function AnalyticsPage({ streaks = false }: { streaks?: boolean }) {
   const query = useResearchEvidence();
   const [model, setModel] = useState("all");
   const [mode, setMode] = useState("all");
+  const [epoch, setEpoch] = useState<EvaluationWindowScope>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [resolution, setResolution] = useState<Resolution>("daily");
@@ -61,14 +67,16 @@ export function AnalyticsPage({ streaks = false }: { streaks?: boolean }) {
       prepared.rows.filter((p) => {
         const iso = parseWinGoPeriod(p.period_number)?.endTimeIso;
         const date = iso ? pktDate(iso) : "";
+        const inFresh = isInFreshEvaluationWindow(p);
         return (
           (model === "all" || p.model_id === model) &&
           (mode === "all" || p.run_mode === mode) &&
+          (epoch === "all" || (epoch === "fresh" ? inFresh : !inFresh)) &&
           (!from || date >= from) &&
           (!to || date <= to)
         );
       }),
-    [prepared, model, mode, from, to],
+    [prepared, model, mode, epoch, from, to],
   );
   const buckets = useMemo(() => aggregateAccuracy(rows, resolution), [rows, resolution]);
   const streak = useMemo(() => analyzeStreaks(rows), [rows]);
@@ -147,6 +155,21 @@ export function AnalyticsPage({ streaks = false }: { streaks?: boolean }) {
                   {m}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="w-full sm:w-48">
+          <Label className="text-xs">Evaluation window</Label>
+          <Select value={epoch} onValueChange={(v) => setEpoch(v as EvaluationWindowScope)}>
+            <SelectTrigger className="mt-2" aria-label="Evaluation window filter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All periods</SelectItem>
+              <SelectItem value="fresh">Fresh (≥ {FRESH_EVALUATION_START_PERIOD.slice(-4)})</SelectItem>
+              <SelectItem value="previous">
+                Previous (&lt; {FRESH_EVALUATION_START_PERIOD.slice(-4)})
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>

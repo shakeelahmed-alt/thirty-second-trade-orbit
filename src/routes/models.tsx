@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -39,7 +40,16 @@ import { formatPct, SizeSignalPill } from "@/components/signal-badges";
 import { useAuth } from "@/hooks/use-auth";
 import { useResearchEvidence } from "@/components/research/use-research";
 import { ModelSummaries, ResearchHeading } from "@/components/research/model-summaries";
+import type {
+  EvaluationWindowScope,
+  PaperTrackScope,
+} from "@/components/research/model-status-data";
 import { EvaluationTable } from "@/components/research/evaluation-table";
+import { formatPkt } from "@/lib/research/metrics";
+import {
+  FRESH_EVALUATION_START_PERIOD,
+  FRESH_EVALUATION_START_UTC,
+} from "@/lib/research/paper-eval";
 import type { BayesianOrderDetail, ChampionMemberVote } from "@/lib/models/types";
 import { getDashboardSnapshot, runWalkForwardBacktest } from "@/functions/wingo.functions";
 
@@ -80,6 +90,8 @@ function ModelsLabPage() {
   const [btModel, setBtModel] = useState<"wingo_30s_size_v1" | "wingo_30s_size_v2">(
     "wingo_30s_size_v2",
   );
+  const [windowScope, setWindowScope] = useState<EvaluationWindowScope>("fresh");
+  const [trackScope, setTrackScope] = useState<PaperTrackScope>("paper_auto");
   const [oosSteps, setOosSteps] = useState("500");
   const [minEdge, setMinEdge] = useState("0.02");
   const [lastResult, setLastResult] = useState<{
@@ -198,12 +210,42 @@ function ModelsLabPage() {
         <section>
           <ResearchHeading
             title="Live Model Status"
-            subtitle="Prospective paper evaluation · Original historical snapshots preserved"
+            subtitle={`Fresh boundary: period ${FRESH_EVALUATION_START_PERIOD} (${formatPkt(FRESH_EVALUATION_START_UTC)}) · Original states & prior records preserved`}
           />
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <Tabs
+              value={windowScope}
+              onValueChange={(v) => setWindowScope(v as EvaluationWindowScope)}
+            >
+              <TabsList className="h-8">
+                <TabsTrigger value="fresh" className="px-2.5 text-xs">
+                  Fresh
+                </TabsTrigger>
+                <TabsTrigger value="previous" className="px-2.5 text-xs">
+                  Previous
+                </TabsTrigger>
+                <TabsTrigger value="all" className="px-2.5 text-xs">
+                  All-Time
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Tabs value={trackScope} onValueChange={(v) => setTrackScope(v as PaperTrackScope)}>
+              <TabsList className="h-8">
+                <TabsTrigger value="paper_auto" className="px-2.5 text-xs">
+                  Frozen (paper_auto)
+                </TabsTrigger>
+                <TabsTrigger value="paper_rolling_exp" className="px-2.5 text-xs">
+                  Rolling (paper_rolling_exp)
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
           <ModelSummaries
             models={research.data.models}
             predictions={research.data.predictions}
             matchedDraws={research.data.matchedDraws}
+            windowScope={windowScope}
+            trackScope={trackScope}
           />
         </section>
       )}

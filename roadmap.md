@@ -1,5 +1,6 @@
 # ALL MODELS — AUTO
 
+- [x] Stop all historical gap recovery attempts and establish fresh prospective paper evaluation boundary (`fresh-prospective-v1`, period `20261126100052215`, `2026-11-26T18:27:00.000Z`); separate fresh vs. previous performance statistics while keeping frozen (`paper_auto`) and rolling (`paper_rolling_exp`) tracks independent and preserving all six models, historical records, prior losses, and lifecycle semantics.
 - [x] Restore Python OBSERVED/ABSTAIN lifecycle semantics (`classifyPredictionStatus`, `paperStatusData`, `ModelSummaries`, `SystemStatusStrip`) so resolved abstentions with authoritative draws classify as `OBSERVED`, open abstentions awaiting draws classify as `ABSTAIN`, and unresolved directional picks with draws remain `PENDING`; harden exact period-number, digit-to-size, and post-close matching in `computePendingResolution`, batch draw resolution across `paper_auto`, `manual`, and `paper_rolling_exp`, and expand authoritative `matchedDraws` coverage in `getResearchEvidence`.
 - [x] Fix OBSERVED counter conflation (`observed: resolved.length` → true `OBSERVED` status separated from `processed` count across dashboard, model cards, live table, and prediction history) and map all 5 stored model configuration statuses (`baseline`, `hourly_live_baseline`, `research_only`, `research_shadow_candidate`, `research_champion`) separately from paper runtime health; update provenance cutover constant to confirmed `2026-11-26T15:43:00.930Z`.
 - [x] Persist isolated rolling research states (`public.model_runtime_states` with monotonic trigger, operator read-only RLS, `src/functions/runtime-state.helpers.ts`, fault-isolated tick integration emitting `paper_rolling_exp` predictions) for the three online models (`accuracy_champion`, `bayesian_mixture`, `lut_rolling`) without mutating immutable `model_configs` baselines.
@@ -56,9 +57,9 @@
 - [x] Verify all eight archive dataset hashes/counts and display inventory; all six model configuration/state snapshots unchanged. Claimed 697,898-record staging dataset is not present and remains unverified.
 - [x] Test signed-in report filters, desktop views and nine mobile pages; no overflow or page errors. 22 focused integration/parity tests passed; build OK.
 - [x] Add retained error logs, backup evidence, scheduler counts and clearly dated usage/cost evidence. Live billing/backup inventory monitoring requires a separate approved integration.
-- [ ] Historical recovery and live billing integration are on hold by user request; no approved source for older gaps is available.
+- [x] Historical gap recovery permanently stopped by operator decision; live billing integration remains on hold.
 - [x] Add CSV/JSONL source-gated recovery facility with strict validation, conflict rejection and runtime gap manifests; 0 recovered, exact boundary gap 22,999 (prior 23,025 report corrected).
-- [ ] Import missing historical outcomes: blocked until an independently verified authorized export is available; live billing remains on hold.
+- [x] Missing historical outcome import permanently stopped; fresh prospective evaluation starts at period `20261126100052215` (`2026-11-26T18:27:00.000Z`).
 - [x] Verify 697,898-record staging dataset (`incremental_20261113T060230Z.jsonl`) and update manifest & Datasets view.
 - [x] Implement automated prospective `paper_auto` evaluation in `/api/public/tick` (read-only models, gap-bounded, pre-outcome), verify live resolution & deduplication, and publish to production.
 - [x] Match reference header, active navigation, safety panel and colored statistics using the existing dark theme and genuine statistics only; no invented backup inventory or controls.

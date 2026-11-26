@@ -6,6 +6,7 @@ import {
   type PaperEvaluationRunResult,
 } from "@/functions/paper-eval.helpers";
 import {
+  FRESH_EVALUATION_BOUNDARY,
   RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
   RESEARCH_CORRECTION_VERSION,
 } from "@/lib/research/paper-eval";
@@ -61,6 +62,7 @@ export const Route = createFileRoute("/api/public/tick")({
                 realMoneyExecutionEnabled: false,
                 correctionVersion: RESEARCH_CORRECTION_VERSION,
                 correctionDeployedAtUtc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+                freshEvaluationBoundary: FRESH_EVALUATION_BOUNDARY,
                 rollingEvaluation: null,
                 error: evalErr instanceof Error ? evalErr.message : "Paper evaluation error",
               };

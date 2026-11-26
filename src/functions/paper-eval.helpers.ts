@@ -5,9 +5,11 @@ import type { DrawRow, ModelFamily, SizeLabel } from "@/lib/models/types";
 import {
   buildProspectivePaperPredictions,
   computePendingResolution,
+  FRESH_EVALUATION_BOUNDARY,
   PAPER_AUTO_RUN_MODE,
   RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
   RESEARCH_CORRECTION_VERSION,
+  type EvaluationBoundary,
 } from "@/lib/research/paper-eval";
 import {
   runIsolatedRollingResearchEvaluation,
@@ -30,6 +32,7 @@ export interface PaperEvaluationRunResult {
   realMoneyExecutionEnabled: false;
   correctionVersion: typeof RESEARCH_CORRECTION_VERSION;
   correctionDeployedAtUtc: typeof RESEARCH_CORRECTION_DEPLOYED_AT_UTC;
+  freshEvaluationBoundary: EvaluationBoundary;
   rollingEvaluation: RollingResearchRunResult | null;
   error: string | null;
 }
@@ -208,6 +211,7 @@ export async function runAutomatedPaperEvaluation(
     realMoneyExecutionEnabled: false,
     correctionVersion: RESEARCH_CORRECTION_VERSION,
     correctionDeployedAtUtc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+    freshEvaluationBoundary: FRESH_EVALUATION_BOUNDARY,
     rollingEvaluation,
     error: null,
   };

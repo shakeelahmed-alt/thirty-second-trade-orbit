@@ -146,8 +146,8 @@ function DatasetsPage() {
           not be summed as unique draws.
         </p>
         <p className="mt-2">
-          Historical recovery awaits a verified, authorized export. Predictions are not outcome
-          records; source approval is required before any historical import.
+          Historical gap recovery is permanently stopped. Continuous authoritative live outcome
+          ingestion remains active for prospective evaluation without modifying historical archives.
         </p>
       </section>
     </div>

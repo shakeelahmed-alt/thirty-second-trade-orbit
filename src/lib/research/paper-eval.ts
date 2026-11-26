@@ -15,6 +15,57 @@ export const RESEARCH_CORRECTION_BASE_COMMIT = "233c82d" as const;
 // Confirmed production LUT parity cutover boundary (period 20261126100051887).
 export const RESEARCH_CORRECTION_DEPLOYED_AT_UTC = "2026-11-26T15:43:00.930Z" as const;
 
+// Authoritative fresh prospective paper evaluation boundary (historical gap recovery stopped).
+export const FRESH_EVALUATION_EPOCH_ID = "fresh-prospective-v1" as const;
+export const FRESH_EVALUATION_START_PERIOD = "20261126100052215" as const;
+export const FRESH_EVALUATION_START_UTC = "2026-11-26T18:27:00.000Z" as const;
+
+export interface EvaluationBoundary {
+  epochId: string;
+  startPeriod: string;
+  startUtc: string;
+}
+
+export const FRESH_EVALUATION_BOUNDARY: EvaluationBoundary = {
+  epochId: FRESH_EVALUATION_EPOCH_ID,
+  startPeriod: FRESH_EVALUATION_START_PERIOD,
+  startUtc: FRESH_EVALUATION_START_UTC,
+};
+
+/**
+ * Strict boundary membership check separating fresh prospective evaluation
+ * from preserved pre-boundary records without deleting or concealing history.
+ */
+export function isInFreshEvaluationWindow(
+  record: { period_number: string; issued_at_utc?: string | null },
+  boundary: Pick<EvaluationBoundary, "startPeriod" | "startUtc"> = FRESH_EVALUATION_BOUNDARY,
+): boolean {
+  if (record.period_number < boundary.startPeriod) return false;
+  if (record.issued_at_utc) {
+    const issuedMs = Date.parse(record.issued_at_utc);
+    const boundaryMs = Date.parse(boundary.startUtc);
+    if (Number.isFinite(issuedMs) && Number.isFinite(boundaryMs) && issuedMs < boundaryMs) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function partitionByEvaluationWindow<
+  T extends { period_number: string; issued_at_utc?: string | null },
+>(
+  rows: T[],
+  boundary: Pick<EvaluationBoundary, "startPeriod" | "startUtc"> = FRESH_EVALUATION_BOUNDARY,
+): { fresh: T[]; previous: T[] } {
+  const fresh: T[] = [];
+  const previous: T[] = [];
+  for (const row of rows) {
+    if (isInFreshEvaluationWindow(row, boundary)) fresh.push(row);
+    else previous.push(row);
+  }
+  return { fresh, previous };
+}
+
 export type AutomatedPaperRunMode = typeof PAPER_AUTO_RUN_MODE | "paper_rolling_exp";
 
 export interface ProspectivePredictionRow {
@@ -167,6 +218,9 @@ export function buildProspectivePaperPredictions(params: {
             ...(sig.details as Record<string, unknown>),
             correction_version: RESEARCH_CORRECTION_VERSION,
             correction_deployed_at_utc: RESEARCH_CORRECTION_DEPLOYED_AT_UTC,
+            evaluation_epoch: FRESH_EVALUATION_EPOCH_ID,
+            evaluation_start_period: FRESH_EVALUATION_START_PERIOD,
+            evaluation_start_utc: FRESH_EVALUATION_START_UTC,
           }
         : sig.details;
     rows.push({

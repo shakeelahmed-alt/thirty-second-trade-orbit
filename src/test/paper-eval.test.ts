@@ -8,7 +8,12 @@ import {
   buildProspectivePaperPredictions,
   computePendingResolution,
   extractContiguousTail,
+  FRESH_EVALUATION_EPOCH_ID,
+  FRESH_EVALUATION_START_PERIOD,
+  FRESH_EVALUATION_START_UTC,
+  isInFreshEvaluationWindow,
   PAPER_AUTO_RUN_MODE,
+  partitionByEvaluationWindow,
 } from "@/lib/research/paper-eval";
 
 function makeDraw(period: string, digit: number): DrawRow {
@@ -237,5 +242,26 @@ describe("Automated prospective paper evaluation", () => {
         "2026-11-25T23:59:30.000Z", // before 24:00:00Z close
       ),
     ).toThrow(/before its closing boundary/);
+  });
+
+  it("partitions fresh vs previous evaluation records strictly at the recorded boundary without dropping rows", () => {
+    expect(FRESH_EVALUATION_EPOCH_ID).toBe("fresh-prospective-v1");
+    expect(FRESH_EVALUATION_START_PERIOD).toBe("20261126100052215");
+    expect(FRESH_EVALUATION_START_UTC).toBe("2026-11-26T18:27:00.000Z");
+
+    const before = { period_number: "20261126100052214", issued_at_utc: "2026-11-26T18:26:31.000Z" };
+    const earlyIssued = { period_number: "20261126100052215", issued_at_utc: "2026-11-26T18:26:59.000Z" };
+    const onBoundary = { period_number: "20261126100052215", issued_at_utc: "2026-11-26T18:27:01.000Z" };
+    const after = { period_number: "20261126100052217", issued_at_utc: "2026-11-26T18:28:01.000Z" };
+
+    expect(isInFreshEvaluationWindow(before)).toBe(false);
+    expect(isInFreshEvaluationWindow(earlyIssued)).toBe(false);
+    expect(isInFreshEvaluationWindow(onBoundary)).toBe(true);
+    expect(isInFreshEvaluationWindow(after)).toBe(true);
+
+    const split = partitionByEvaluationWindow([before, earlyIssued, onBoundary, after]);
+    expect(split.previous).toHaveLength(2);
+    expect(split.fresh).toHaveLength(2);
+    expect(split.previous.length + split.fresh.length).toBe(4);
   });
 });

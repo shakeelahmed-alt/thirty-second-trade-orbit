@@ -4,11 +4,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatPct } from "@/components/signal-badges";
 import { formatPkt } from "@/lib/research/metrics";
+import { isOnlineResearchModelId } from "@/lib/research/runtime-state";
 import {
   classifyModelConfigStatus,
   classifyPaperRuntimeStatus,
   paperStatusData,
+  type EvaluationWindowScope,
   type MatchedDrawOutcome,
+  type PaperTrackScope,
 } from "./model-status-data";
 import { StatusBadge, statusToneClass } from "./status-badge";
 import type { ResearchData } from "./use-research";
@@ -24,17 +27,32 @@ export function ModelSummaries({
   models,
   predictions = [],
   matchedDraws,
+  windowScope = "all",
+  trackScope = "paper_auto",
 }: {
   models: ResearchData["models"];
   predictions?: ResearchData["predictions"];
   matchedDraws?: Record<string, MatchedDrawOutcome>;
+  windowScope?: EvaluationWindowScope;
+  trackScope?: PaperTrackScope;
 }) {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Live model status">
       {models.map((m, index) => {
-        const paper = paperStatusData(predictions, m.model_id, matchedDraws);
+        const isRollingTrack = trackScope === "paper_rolling_exp";
+        const eligibleForTrack = !isRollingTrack || isOnlineResearchModelId(m.model_id);
+        const paper = paperStatusData(predictions, m.model_id, matchedDraws, {
+          runMode: trackScope,
+          window: windowScope,
+        });
+        const prevPaper = paperStatusData(predictions, m.model_id, matchedDraws, {
+          runMode: trackScope,
+          window: "previous",
+        });
         const configStatus = classifyModelConfigStatus(m.status);
-        const runtimeStatus = classifyPaperRuntimeStatus(paper);
+        const runtimeStatus = eligibleForTrack
+          ? classifyPaperRuntimeStatus(paper)
+          : { label: "FROZEN ONLY", tone: "abstain" as const };
         const metrics = [
           { label: "HIT", value: paper.hits, tone: "running", title: "Scored directional picks matching authoritative outcome" },
           { label: "MISS", value: paper.incorrect, tone: "miss", title: "Scored directional picks differing from authoritative outcome" },
@@ -65,7 +83,7 @@ export function ModelSummaries({
               </dl>
               <div className="mt-3 flex justify-between gap-2 text-xs"><span className="text-muted-foreground">Current streak</span><span className={`font-mono ${paper.streak ? statusToneClass[paper.streakHit ? "running" : "miss"] : "text-muted-foreground"}`}>{paper.streak ?? "N/A"}</span></div>
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-[10px] text-muted-foreground"><span>Updated · PKT</span><span className="text-right font-mono">{paper.updatedAt ? formatPkt(paper.updatedAt, true).replace(" PKT", "") : "N/A"}</span></div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span className="flex items-center gap-1"><LockKeyhole className="h-3 w-3" />Original state preserved</span><span>Historical accuracy {m.accuracy === null ? "N/A" : formatPct(m.accuracy)}</span></div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span className="flex items-center gap-1"><LockKeyhole className="h-3 w-3" />Original state preserved</span><span>{windowScope === "fresh" ? `Prev paper ${prevPaper.accuracy === null ? "N/A" : `${formatPct(prevPaper.accuracy)} (${prevPaper.hits}/${prevPaper.bets})`}` : `Historical accuracy ${m.accuracy === null ? "N/A" : formatPct(m.accuracy)}`}</span></div>
             </CardContent>
           </Card>
         );

@@ -4,6 +4,7 @@ import type { ResearchData } from "./use-research";
 import { paperStatusData, type MatchedDrawOutcome } from "./model-status-data";
 import { statusToneClass, type StatusTone } from "./status-badge";
 import datasetManifest from "@/lib/research/dataset-manifest.json";
+import { FRESH_EVALUATION_START_PERIOD } from "@/lib/research/paper-eval";
 
 export function SystemStatusStrip({
   health,
@@ -15,12 +16,14 @@ export function SystemStatusStrip({
   matchedDraws?: Record<string, MatchedDrawOutcome>;
 }) {
   const d = health?.authorized ? health : null;
-  const paper = paperStatusData(predictions, undefined, matchedDraws);
+  const paperAll = paperStatusData(predictions, undefined, matchedDraws, { window: "all" });
+  const paperFresh = paperStatusData(predictions, undefined, matchedDraws, { window: "fresh" });
+  const paperPrev = paperStatusData(predictions, undefined, matchedDraws, { window: "previous" });
   const recentPaper = Boolean(
     d?.dataFreshness === "fresh" &&
-      paper.updatedAt &&
+      paperAll.updatedAt &&
       d.latestDrawnAt &&
-      Math.abs(Date.parse(d.latestDrawnAt) - Date.parse(paper.updatedAt)) <= 180000,
+      Math.abs(Date.parse(d.latestDrawnAt) - Date.parse(paperAll.updatedAt)) <= 180000,
   );
   const stagingCount =
     datasetManifest.datasets["data/staging/wingo/30s/incremental_20261113T060230Z.jsonl"]
@@ -49,9 +52,9 @@ export function SystemStatusStrip({
     },
     {
       label: "Paper Evaluation",
-      value: recentPaper ? "AUTO / ACTIVE" : paper.issued ? "RECORDED" : "IDLE",
-      detail: `${paper.processed.toLocaleString()} resolved · ${paper.pending} pend${paper.observed ? ` · ${paper.observed.toLocaleString()} obs` : ""}`,
-      tone: recentPaper ? "running" : paper.issued ? "predicted" : "abstain",
+      value: recentPaper ? "AUTO / ACTIVE" : paperAll.issued ? "RECORDED" : "IDLE",
+      detail: `Fresh ${paperFresh.processed.toLocaleString()} res (${paperFresh.pending} pend) · Prev ${paperPrev.processed.toLocaleString()}`,
+      tone: recentPaper ? "running" : paperAll.issued ? "predicted" : "abstain",
       panel: recentPaper ? "desk-panel-green" : "desk-panel",
       icon: Target,
     },
@@ -81,7 +84,7 @@ export function SystemStatusStrip({
     {
       label: "Historical Data",
       value: stagingCount.toLocaleString(),
-      detail: `(+${gapCount.toLocaleString()} gap)`,
+      detail: `${gapCount.toLocaleString()} gap · recovery stopped · fresh ≥${FRESH_EVALUATION_START_PERIOD.slice(-4)}`,
       tone: "predicted",
       panel: "desk-panel",
       icon: HardDrive,

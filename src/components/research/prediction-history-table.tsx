@@ -19,9 +19,11 @@ import {
 } from "@/components/ui/table";
 import { formatPkt } from "@/lib/research/metrics";
 import { formatPredictionScore } from "@/lib/research/calibration";
+import { FRESH_EVALUATION_START_PERIOD } from "@/lib/research/paper-eval";
 import {
   filterPredictionHistory,
   MODEL_SHORT_NAMES,
+  type EvaluationWindowScope,
   type MatchedDrawOutcome,
   type PredictionStatusLabel,
 } from "./model-status-data";
@@ -55,6 +57,7 @@ export function PredictionHistoryTable({
   const [track, setTrack] = useState("paper_auto");
   const [status, setStatus] = useState("all");
   const [date, setDate] = useState("");
+  const [epoch, setEpoch] = useState<EvaluationWindowScope>("all");
   const [page, setPage] = useState(1);
 
   const tracks = useMemo(
@@ -63,8 +66,8 @@ export function PredictionHistoryTable({
   );
 
   const filtered = useMemo(
-    () => filterPredictionHistory(predictions, matchedDraws, { modelId, track, status, date }),
-    [predictions, matchedDraws, modelId, track, status, date],
+    () => filterPredictionHistory(predictions, matchedDraws, { modelId, track, status, date, epoch }),
+    [predictions, matchedDraws, modelId, track, status, date, epoch],
   );
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -113,7 +116,26 @@ export function PredictionHistoryTable({
         <StatusBadge label={`PREDICTED ${statusCounts.PREDICTED}`} tone="predicted" />
       </div>
 
-      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <Select
+          value={epoch}
+          onValueChange={(v) => {
+            setEpoch(v as EvaluationWindowScope);
+            resetPage();
+          }}
+        >
+          <SelectTrigger aria-label="Filter by evaluation window">
+            <SelectValue placeholder="Evaluation window" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All periods</SelectItem>
+            <SelectItem value="fresh">Fresh (≥ {FRESH_EVALUATION_START_PERIOD.slice(-4)})</SelectItem>
+            <SelectItem value="previous">
+              Previous (&lt; {FRESH_EVALUATION_START_PERIOD.slice(-4)})
+            </SelectItem>
+          </SelectContent>
+        </Select>
+
         <Select
           value={track}
           onValueChange={(v) => {
@@ -126,13 +148,13 @@ export function PredictionHistoryTable({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All tracks ({predictions.length})</SelectItem>
-            <SelectItem value="paper_auto">paper_auto (Active)</SelectItem>
+            <SelectItem value="paper_auto">paper_auto (Frozen)</SelectItem>
             <SelectItem value="historical">Historical tracks only</SelectItem>
             {tracks
               .filter((t) => t !== "paper_auto")
               .map((t) => (
                 <SelectItem key={t} value={t}>
-                  {t}
+                  {t === "paper_rolling_exp" ? "paper_rolling_exp (Rolling)" : t}
                 </SelectItem>
               ))}
           </SelectContent>

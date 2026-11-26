@@ -10,12 +10,16 @@ import {
 } from "@/components/ui/table";
 import { formatPct } from "@/components/signal-badges";
 import { formatPkt } from "@/lib/research/metrics";
+import { FRESH_EVALUATION_START_PERIOD } from "@/lib/research/paper-eval";
+import { isOnlineResearchModelId } from "@/lib/research/runtime-state";
 import {
   classifyModelConfigStatus,
   classifyPaperRuntimeStatus,
   MODEL_SHORT_NAMES,
   paperStatusData,
+  type EvaluationWindowScope,
   type MatchedDrawOutcome,
+  type PaperTrackScope,
 } from "./model-status-data";
 import { StatusBadge, statusToneClass } from "./status-badge";
 import type { ResearchData } from "./use-research";
@@ -33,25 +37,40 @@ export function ModelLiveTable({
   models,
   predictions,
   matchedDraws,
+  windowScope = "all",
+  trackScope = "paper_auto",
 }: {
   models: ResearchData["models"];
   predictions: ResearchData["predictions"];
   matchedDraws?: Record<string, MatchedDrawOutcome>;
+  windowScope?: EvaluationWindowScope;
+  trackScope?: PaperTrackScope;
 }) {
   const ordered = [...models].sort((a, b) => {
     const ia = MODEL_ORDER.indexOf(a.model_id);
     const ib = MODEL_ORDER.indexOf(b.model_id);
     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
   });
+  const windowLabel =
+    windowScope === "fresh"
+      ? `Fresh ≥ ${FRESH_EVALUATION_START_PERIOD}`
+      : windowScope === "previous"
+        ? `Previous < ${FRESH_EVALUATION_START_PERIOD}`
+        : "All-Time";
+  const trackLabel =
+    trackScope === "paper_rolling_exp" ? "paper_rolling_exp · Rolling" : "paper_auto · Frozen";
 
   return (
     <section className="desk-panel min-w-0 rounded-xl p-4" aria-label="Model live status">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Target className="h-4 w-4 text-status-observed" />
           <h2 className="text-sm font-semibold">Model Live Status (6 Models)</h2>
           <span className="rounded bg-primary/15 px-2 py-0.5 font-mono text-[10px] text-primary">
-            paper_auto
+            {trackLabel}
+          </span>
+          <span className="rounded bg-secondary px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+            {windowLabel}
           </span>
         </div>
         <Link to="/models" className="text-xs text-primary hover:underline">
@@ -80,9 +99,16 @@ export function ModelLiveTable({
           </TableHeader>
           <TableBody>
             {ordered.map((m, idx) => {
-              const paper = paperStatusData(predictions, m.model_id, matchedDraws);
+              const isRollingTrack = trackScope === "paper_rolling_exp";
+              const eligibleForTrack = !isRollingTrack || isOnlineResearchModelId(m.model_id);
+              const paper = paperStatusData(predictions, m.model_id, matchedDraws, {
+                runMode: trackScope,
+                window: windowScope,
+              });
               const configStatus = classifyModelConfigStatus(m.status);
-              const runtimeStatus = classifyPaperRuntimeStatus(paper);
+              const runtimeStatus = eligibleForTrack
+                ? classifyPaperRuntimeStatus(paper)
+                : { label: "FROZEN ONLY", tone: "abstain" as const };
               const lp = paper.lastPrediction;
               const predLabel = lp?.predicted_size
                 ? lp.predicted_size === "big"
@@ -182,7 +208,7 @@ export function ModelLiveTable({
                       )}
                     </div>
                     <p className="tabular-nums-mono text-[9px] text-muted-foreground">
-                      Act: {actualLabel}
+                      {eligibleForTrack ? `Act: ${actualLabel}` : "Not in rolling track"}
                     </p>
                   </TableCell>
                   <TableCell className="tabular-nums-mono whitespace-nowrap px-1.5 py-2 text-right text-[9px] text-muted-foreground">
@@ -209,16 +235,37 @@ export function ModelLiveTable({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
         <span>
-          Prospective <strong className="text-foreground">paper_auto</strong> counts only. Preserved
-          historical snapshot accuracy stays separated:
+          {windowScope === "fresh" ? (
+            <>
+              Showing <strong className="text-foreground">Fresh</strong> ({trackScope}, ≥{" "}
+              {FRESH_EVALUATION_START_PERIOD}). Preserved pre-boundary &amp; historical snapshots:
+            </>
+          ) : (
+            <>
+              Prospective <strong className="text-foreground">{trackScope}</strong> ({windowLabel}).
+              Preserved historical snapshot accuracy stays separated:
+            </>
+          )}
         </span>
         <div className="flex flex-wrap gap-2 font-mono text-[10px]">
-          {ordered.map((m) => (
-            <span key={m.model_id} className="rounded bg-secondary/70 px-1.5 py-0.5">
-              {(MODEL_SHORT_NAMES[m.model_id] ?? m.display_name).split(" ")[0]}:{" "}
-              {m.accuracy === null ? "N/A" : formatPct(m.accuracy, 1)}
-            </span>
-          ))}
+          {ordered.map((m) => {
+            const prev = paperStatusData(predictions, m.model_id, matchedDraws, {
+              runMode: trackScope,
+              window: "previous",
+            });
+            return (
+              <span key={m.model_id} className="rounded bg-secondary/70 px-1.5 py-0.5">
+                {(MODEL_SHORT_NAMES[m.model_id] ?? m.display_name).split(" ")[0]}:{" "}
+                {windowScope === "fresh"
+                  ? prev.accuracy === null
+                    ? "Prev N/A"
+                    : `Prev ${formatPct(prev.accuracy, 1)} (${prev.hits}/${prev.bets})`
+                  : m.accuracy === null
+                    ? "N/A"
+                    : formatPct(m.accuracy, 1)}
+              </span>
+            );
+          })}
         </div>
       </div>
     </section>
