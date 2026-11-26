@@ -1,3 +1,8 @@
+# Read-only Chrome Manifest V3 browser monitor
+
+- [x] Build Manifest V3 extension under `extension/` with explicit platform authorization gate, read-only WinGo 30s period and BIG/SMALL control detection, strict period/staleness rejection, and immediate STOP teardown.
+- [x] Wire Execution Desk START/STOP controls and Browser CONNECTED/DISCONNECTED status indicator to the same-origin bridge, and expose `wingo-monitor-extension.zip` download with installation instructions.
+
 # Targeted Execution Desk cleanup and publication
 
 - [x] Remove virtual withdrawal interface, demo account display and Basant onboarding guide; preserve existing START/STOP, required execution settings, history and emergency safeguards.

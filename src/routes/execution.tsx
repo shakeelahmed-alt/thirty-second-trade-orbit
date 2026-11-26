@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Play, Square, OctagonX, Lock, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Play,
+  Square,
+  OctagonX,
+  Lock,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+} from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -32,6 +41,7 @@ import {
 import { OperatorAccessGate } from "@/components/operator-access-gate";
 import { useAuth } from "@/hooks/use-auth";
 import { usePaperExecution } from "@/components/research/use-paper-execution";
+import { useBrowserBridge } from "@/components/research/use-browser-bridge";
 import { ExecutionMonitor } from "@/components/research/execution-monitor";
 import { StatusBadge } from "@/components/research/status-badge";
 import {
@@ -105,7 +115,36 @@ function ExecutionPage() {
   const [period, setPeriod] = useState("");
   const [date, setDate] = useState("");
   const [page, setPage] = useState(1);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const account = useMemo(() => virtualAccount(session), [session]);
+  const activeModelId = session.settings?.modelId ?? (selectedModel || null);
+  const activeModelName = activeModelId
+    ? (MODEL_SHORT_NAMES[activeModelId] ??
+      research.data?.models.find((m) => m.model_id === activeModelId)?.display_name ??
+      activeModelId)
+    : null;
+  const { status: browserStatus, sendStopNow } = useBrowserBridge({
+    active: session.status === "ACTIVE",
+    modelId: activeModelId,
+    modelName: activeModelName,
+    predictions: research.data?.predictions ?? [],
+  });
+  const downloadExtension = async () => {
+    setDownloadError(null);
+    try {
+      const res = await fetch("/wingo-monitor-extension.zip");
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "wingo-monitor-extension.zip";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : "Extension download failed.");
+    }
+  };
   const ledger = useMemo(() => {
     const executed = new Map(session.entries.map((e) => [e.predictionId, e]));
     return (research.data?.predictions ?? [])
@@ -135,6 +174,7 @@ function ExecutionPage() {
   const pending = session.entries.filter((e) => e.status === "PENDING").length;
   const locked = session.status === "ACTIVE" || pending > 0;
   const changeStatus = (status: Simulation["status"]) => {
+    if (status !== "ACTIVE") sendStopNow();
     void transaction((prev) => controlSimulation(prev, status, Date.now()));
   };
   function start() {
@@ -209,11 +249,26 @@ function ExecutionPage() {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">Execution Desk</h2>
-          <StatusBadge
-            label={session.status.replaceAll("_", " ")}
-            tone={session.status === "ACTIVE" ? "running" : "pending"}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              label={browserStatus.connected ? "Browser CONNECTED" : "Browser DISCONNECTED"}
+              tone={browserStatus.connected ? "running" : "paused"}
+            />
+            <StatusBadge
+              label={session.status.replaceAll("_", " ")}
+              tone={session.status === "ACTIVE" ? "running" : "pending"}
+            />
+          </div>
         </div>
+        <p className="text-xs text-muted-foreground">
+          {browserStatus.connected
+            ? `Basant WinGo 30s synced · Period ${browserStatus.detectedPeriod ?? "waiting"} · ${browserStatus.syncState}`
+            : browserStatus.extensionInstalled && !browserStatus.platformAuthorized
+              ? "Extension detected — confirm platform authorization in the extension popup before connecting."
+              : browserStatus.extensionInstalled
+                ? "Extension ready — open Basant Club WinGo 30s manually and press START to monitor."
+                : "Read-only Chrome extension disconnected · START/STOP controls both paper monitoring and extension overlay."}
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label>Prediction model</Label>
@@ -355,6 +410,43 @@ function ExecutionPage() {
             Browser-local simulation · continues across app pages while the app remains open;
             background tabs may be throttled. Reopening pauses new executions. Emergency Stop
             freezes settlement. Cloud results collection and paper evaluation remain independent.
+          </p>
+        </div>
+      </details>
+
+      <details className="border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm font-medium">
+          Chrome extension monitor (read-only)
+        </summary>
+        <div className="mt-3 space-y-3 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>
+              Connects this Execution Desk to a manually logged-in Basant Club WinGo 30s tab and
+              displays BIG / SMALL / ABSTAIN in a read-only overlay only when periods match.
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void downloadExtension()}>
+              <Download className="mr-1.5 h-4 w-4" />
+              Download Chrome Extension (.zip)
+            </Button>
+          </div>
+          {downloadError && (
+            <p role="alert" className="text-destructive">
+              {downloadError}
+            </p>
+          )}
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>Download and unzip <code>wingo-monitor-extension.zip</code>.</li>
+            <li>Open <code>chrome://extensions</code> in Chrome, Edge, or Brave.</li>
+            <li>Enable <strong>Developer mode</strong> (top-right toggle).</li>
+            <li>
+              Click <strong>Load unpacked</strong>, select the unzipped folder, then open the
+              extension icon to confirm platform authorization before connecting.
+            </li>
+          </ol>
+          <p>
+            Safeguards: zero passwords, tokens, or cookies read; zero automated clicks or wagers;
+            stale predictions (&gt; 45s) and mismatched periods are rejected; STOP terminates
+            monitoring immediately.
           </p>
         </div>
       </details>

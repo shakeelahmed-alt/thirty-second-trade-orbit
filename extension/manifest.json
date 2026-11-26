@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "WinGo Quant Desk — Read-Only Monitor",
+  "version": "1.0.0",
+  "description": "Read-only WinGo 30s period sync and research signal overlay. No credentials, no auto-clicks, no wagers.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://thirty-second-trade-orbit.lovable.app/*",
+    "https://*.lovable.app/*",
+    "http://localhost:8080/*",
+    "*://*.basant-club.com/*",
+    "*://*.basantgame.bet/*"
+  ],
+  "icons": {
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icon.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://thirty-second-trade-orbit.lovable.app/*",
+        "https://*.lovable.app/*",
+        "http://localhost:8080/*"
+      ],
+      "js": ["quant-desk-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.basant-club.com/*",
+        "*://*.basantgame.bet/*"
+      ],
+      "js": ["basant-overlay.js"],
+      "css": ["basant-overlay.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
