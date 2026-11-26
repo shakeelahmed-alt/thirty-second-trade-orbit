@@ -1,3 +1,11 @@
+# Simulation-only execution completion
+
+- [x] Reuse paper_auto evidence in an isolated browser virtual account and filterable execution ledger.
+- [x] Add explicit financial assumptions, simulation controls, deduplication and pre-outcome admission safeguards; user values remain configurable, without assumed provider rates.
+- [x] Run focused simulation tests (13 passed), existing paper evaluation tests (4 passed), and signed-in desktop/mobile checks: 5 fresh virtual entries, 2 real-outcome settlements, all controls worked, zero overflow/runtime errors/external wagers.
+- [ ] Continuous cloud virtual-account execution: requires separate approval for persistent backend state; existing paper_auto scheduler remains unchanged.
+- [ ] Publish the simulation dashboard: not requested in this phase.
+
 # Production finalization
 
 - [x] Add truthful database, freshness, scheduler heartbeat, and failure indicators.

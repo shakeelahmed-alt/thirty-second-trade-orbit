@@ -49,7 +49,7 @@ const nav = [
   { to: "/predictions", label: "Predictions", icon: Target },
   { to: "/models", label: "Model Status", icon: Cpu },
   { to: "/runs", label: "Paper Simulation", icon: FlaskConical },
-  { to: "/execution", label: "Real Bet", icon: ShieldCheck },
+  { to: "/execution", label: "Paper Execution", icon: ShieldCheck },
   { to: "/reports", label: "Reports", icon: BarChart3 },
   { to: "/streaks", label: "Streaks", icon: TrendingUp },
   { to: "/datasets", label: "Datasets", icon: Archive },
