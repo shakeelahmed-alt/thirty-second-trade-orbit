@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,9 +20,11 @@ import {
 import { formatPkt } from "@/lib/research/metrics";
 import { formatPredictionScore } from "@/lib/research/calibration";
 import { FRESH_EVALUATION_START_PERIOD } from "@/lib/research/paper-eval";
+import { formatPct } from "@/components/signal-badges";
 import {
   filterPredictionHistory,
   MODEL_SHORT_NAMES,
+  summarizeStatusCounts,
   type EvaluationWindowScope,
   type MatchedDrawOutcome,
   type PredictionStatusLabel,
@@ -46,19 +48,37 @@ export function PredictionHistoryTable({
   models,
   onRefresh,
   isFetching,
+  syncedEpoch,
+  syncedTrack,
 }: {
   predictions: ResearchData["predictions"];
   matchedDraws?: Record<string, MatchedDrawOutcome>;
   models: ResearchData["models"];
   onRefresh?: () => void;
   isFetching?: boolean;
+  syncedEpoch?: EvaluationWindowScope;
+  syncedTrack?: string;
 }) {
   const [modelId, setModelId] = useState("all");
-  const [track, setTrack] = useState("paper_auto");
+  const [track, setTrack] = useState(syncedTrack ?? "paper_auto");
   const [status, setStatus] = useState("all");
   const [date, setDate] = useState("");
-  const [epoch, setEpoch] = useState<EvaluationWindowScope>("all");
+  const [epoch, setEpoch] = useState<EvaluationWindowScope>(syncedEpoch ?? "all");
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    if (syncedEpoch !== undefined) {
+      setEpoch(syncedEpoch);
+      setPage(1);
+    }
+  }, [syncedEpoch]);
+
+  useEffect(() => {
+    if (syncedTrack !== undefined) {
+      setTrack(syncedTrack);
+      setPage(1);
+    }
+  }, [syncedTrack]);
 
   const tracks = useMemo(
     () => [...new Set(predictions.map((p) => p.run_mode))].sort(),
@@ -75,25 +95,59 @@ export function PredictionHistoryTable({
   const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const statusCounts = useMemo(() => {
-    const counts: Record<PredictionStatusLabel, number> = {
-      HIT: 0,
-      MISS: 0,
-      OBSERVED: 0,
-      ABSTAIN: 0,
-      PENDING: 0,
-      PREDICTED: 0,
-    };
-    for (const r of filtered) counts[r.classified.status]++;
-    return counts;
+    return summarizeStatusCounts(filtered.map((r) => r.classified));
   }, [filtered]);
 
   const resetPage = () => setPage(1);
+  const scopeDiverges =
+    (syncedEpoch !== undefined && epoch !== syncedEpoch) ||
+    (syncedTrack !== undefined && track !== syncedTrack) ||
+    modelId !== "all" ||
+    status !== "all" ||
+    Boolean(date);
+  const epochLabel =
+    epoch === "fresh"
+      ? `Fresh (≥ ${FRESH_EVALUATION_START_PERIOD})`
+      : epoch === "previous"
+        ? `Previous (< ${FRESH_EVALUATION_START_PERIOD})`
+        : "All periods";
+  const trackLabel =
+    track === "all"
+      ? "All tracks (includes historical)"
+      : track === "historical"
+        ? "Historical tracks only"
+        : track === "paper_auto"
+          ? "paper_auto (Frozen)"
+          : track === "paper_rolling_exp"
+            ? "paper_rolling_exp (Rolling)"
+            : track;
 
   return (
     <section className="desk-panel min-w-0 rounded-xl p-4" aria-label="Prediction history">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold">Prediction History</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold">Prediction History</h2>
+            <span className="rounded bg-secondary px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+              Scope: {epochLabel} · {trackLabel}
+            </span>
+            {syncedEpoch !== undefined && syncedTrack !== undefined && scopeDiverges && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEpoch(syncedEpoch);
+                  setTrack(syncedTrack);
+                  setModelId("all");
+                  setStatus("all");
+                  setDate("");
+                  resetPage();
+                }}
+                className="rounded border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary hover:bg-primary/20"
+              >
+                Custom filter · Sync with dashboard
+              </button>
+            )}
+          </div>
           <p className="text-xs text-muted-foreground">
             {filtered.length.toLocaleString()} matching records · auto-refreshes every 30s · matched
             by period number
@@ -108,6 +162,10 @@ export function PredictionHistoryTable({
       </div>
 
       <div className="mb-4 flex flex-wrap gap-2">
+        <StatusBadge
+          label={`ACC ${statusCounts.accuracy === null ? "N/A" : formatPct(statusCounts.accuracy, 1)} (n=${statusCounts.scored})`}
+          tone="predicted"
+        />
         <StatusBadge label={`HIT ${statusCounts.HIT}`} tone="running" />
         <StatusBadge label={`MISS ${statusCounts.MISS}`} tone="miss" />
         <StatusBadge label={`OBSERVED ${statusCounts.OBSERVED}`} tone="observed" />

@@ -87,10 +87,18 @@ export function ModelLiveTable({
               <TableHead className="px-1.5">Status / Paper</TableHead>
               <TableHead className="px-1 text-right">HIT</TableHead>
               <TableHead className="px-1 text-right">MISS</TableHead>
-              <TableHead className="px-1 text-right">OBS</TableHead>
-              <TableHead className="px-1 text-right">ABS</TableHead>
-              <TableHead className="px-1 text-right">Pend</TableHead>
-              <TableHead className="px-1 text-right">Proc</TableHead>
+              <TableHead className="px-1 text-right" title="Abstained periods with ingested authoritative outcome">
+                OBS
+              </TableHead>
+              <TableHead className="px-1 text-right" title="Open abstained periods awaiting draw outcome">
+                ABS
+              </TableHead>
+              <TableHead className="px-1 text-right" title="Open directional picks (PENDING + PREDICTED)">
+                Open
+              </TableHead>
+              <TableHead className="px-1 text-right" title="Resolved periods (HIT + MISS + OBS)">
+                Proc
+              </TableHead>
               <TableHead className="px-1.5 text-right">Accuracy (95% CI)</TableHead>
               <TableHead className="px-1.5 text-center">Streak / Max</TableHead>
               <TableHead className="px-1.5">Last Pred / Actual</TableHead>
@@ -155,16 +163,28 @@ export function ModelLiveTable({
                   <TableCell className="tabular-nums-mono px-1 py-2 text-right font-semibold text-status-miss">
                     {paper.incorrect}
                   </TableCell>
-                  <TableCell className="tabular-nums-mono px-1 py-2 text-right text-status-observed">
+                  <TableCell
+                    className="tabular-nums-mono px-1 py-2 text-right text-status-observed"
+                    title="Abstained periods whose authoritative draw arrived"
+                  >
                     {paper.observed}
                   </TableCell>
-                  <TableCell className="tabular-nums-mono px-1 py-2 text-right text-status-abstain">
-                    {paper.abstains}
+                  <TableCell
+                    className="tabular-nums-mono px-1 py-2 text-right text-status-abstain"
+                    title="Open abstentions awaiting draw outcome"
+                  >
+                    {paper.abstainPending}
                   </TableCell>
-                  <TableCell className="tabular-nums-mono px-1 py-2 text-right font-semibold text-status-pending">
-                    {paper.pending}
+                  <TableCell
+                    className="tabular-nums-mono px-1 py-2 text-right font-semibold text-status-pending"
+                    title={`${paper.pendingOnly} pending resolution · ${paper.predicted} open directional picks`}
+                  >
+                    {paper.pendingOnly + paper.predicted}
                   </TableCell>
-                  <TableCell className="tabular-nums-mono px-1 py-2 text-right text-muted-foreground">
+                  <TableCell
+                    className="tabular-nums-mono px-1 py-2 text-right text-muted-foreground"
+                    title={`${paper.processed} resolved of ${paper.issued} issued`}
+                  >
                     {paper.processed}
                   </TableCell>
                   <TableCell className="px-1.5 py-2 text-right">

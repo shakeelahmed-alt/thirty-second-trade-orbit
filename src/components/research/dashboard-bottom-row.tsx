@@ -90,6 +90,12 @@ export function DashboardBottomRow({
   const scopeTitle =
     windowScope === "fresh" ? "Fresh" : windowScope === "previous" ? "Previous" : "All-Time";
   const trackTitle = trackScope === "paper_rolling_exp" ? "Rolling" : "Frozen";
+  const windowDetail =
+    windowScope === "fresh"
+      ? `≥ ${FRESH_EVALUATION_START_PERIOD}`
+      : windowScope === "previous"
+        ? `< ${FRESH_EVALUATION_START_PERIOD}`
+        : "All periods";
 
   const activities: { label: string; state: string; tone: StatusTone; icon: typeof CheckCircle2 }[] =
     [
@@ -133,7 +139,7 @@ export function DashboardBottomRow({
   return (
     <section aria-label="Overall performance, prediction history and system activity" className="grid gap-4 lg:grid-cols-12">
       <div className="desk-panel-purple min-w-0 rounded-xl p-4 lg:col-span-4">
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="mb-1 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Target className="h-4 w-4 text-status-observed" />
             <h2 className="text-sm font-semibold">
@@ -144,6 +150,9 @@ export function DashboardBottomRow({
             Cov {overall.coverage === null ? "N/A" : formatPct(overall.coverage, 1)}
           </span>
         </div>
+        <p className="mb-3 font-mono text-[10px] text-muted-foreground">
+          Scope: {trackScope} · {windowDetail}
+        </p>
 
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
@@ -181,9 +190,9 @@ export function DashboardBottomRow({
           </div>
 
           <dl className="grid min-w-[160px] flex-1 grid-cols-1 gap-1.5 text-xs">
-            <div className="flex items-center justify-between rounded bg-secondary/50 px-2.5 py-1.5">
-              <dt className="text-muted-foreground">Processed · Issued</dt>
-              <dd className="tabular-nums-mono font-semibold">
+            <div className="flex items-center justify-between gap-2 rounded bg-secondary/50 px-2.5 py-1.5">
+              <dt className="whitespace-nowrap text-muted-foreground">Total (DB / Issued)</dt>
+              <dd className="tabular-nums-mono whitespace-nowrap font-semibold">
                 {overall.processed.toLocaleString()} / {overall.issued.toLocaleString()}
               </dd>
             </div>
@@ -200,9 +209,26 @@ export function DashboardBottomRow({
               </dd>
             </div>
             <div className="flex items-center justify-between rounded bg-status-observed/10 px-2.5 py-1.5">
-              <dt className="text-status-observed">Observed · Abstain</dt>
+              <dt
+                className="text-status-observed"
+                title="Abstained periods whose authoritative draw arrived and was ingested"
+              >
+                OBSERVED
+              </dt>
               <dd className="tabular-nums-mono font-semibold text-status-observed">
-                {overall.observed.toLocaleString()} · {overall.abstains.toLocaleString()}
+                {overall.observed.toLocaleString()}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded bg-secondary/50 px-2.5 py-1.5">
+              <dt
+                className="whitespace-nowrap text-muted-foreground"
+                title="Open lifecycle counts awaiting outcome or resolution: ABSTAIN (open abstentions), PENDING (directional with draw awaiting DB resolution), PREDICTED (open directional picks)"
+              >
+                ABS · PND · PRD
+              </dt>
+              <dd className="tabular-nums-mono whitespace-nowrap font-semibold text-muted-foreground">
+                {overall.abstainPending.toLocaleString()} · {overall.pendingOnly.toLocaleString()} ·{" "}
+                {overall.predicted.toLocaleString()}
               </dd>
             </div>
           </dl>

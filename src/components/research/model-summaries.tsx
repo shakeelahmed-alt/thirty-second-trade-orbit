@@ -57,8 +57,8 @@ export function ModelSummaries({
           { label: "HIT", value: paper.hits, tone: "running", title: "Scored directional picks matching authoritative outcome" },
           { label: "MISS", value: paper.incorrect, tone: "miss", title: "Scored directional picks differing from authoritative outcome" },
           { label: "OBSERVED", value: paper.observed, tone: "observed", title: "Abstained periods whose authoritative draw arrived and was ingested without a directional pick" },
-          { label: "ABSTAIN", value: paper.abstains, tone: "abstain", title: "Resolved abstained periods (used in coverage = bets / (bets + abstains))" },
-          { label: "PENDING", value: paper.pending, tone: "pending", title: "Issued periods still awaiting authoritative outcome resolution" },
+          { label: "ABSTAIN", value: paper.abstainPending, tone: "abstain", title: "Open abstained periods awaiting authoritative draw outcome" },
+          { label: "PENDING", value: paper.pendingOnly, tone: "pending", title: "Unresolved directional picks whose draw exists awaiting DB resolution" },
           { label: "PREDICTED", value: paper.predicted, tone: "predicted", title: "Open directional picks awaiting their draw" },
         ] as const;
         return (

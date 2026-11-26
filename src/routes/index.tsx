@@ -164,13 +164,15 @@ function CommandCenterPage() {
         predictions={data.predictions}
         matchedDraws={data.matchedDraws}
         models={data.models}
+        syncedEpoch={windowScope}
+        syncedTrack={trackScope}
         onRefresh={() => {
           void research.refetch();
           void draws.refetch();
           void status.refetch();
         }}
         isFetching={research.isFetching || draws.isFetching}
-        />
+      />
     </div>
   );
 }

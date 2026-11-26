@@ -6,6 +6,7 @@ import {
   deriveNextPaperConsensus,
   filterPredictionHistory,
   paperStatusData,
+  summarizeStatusCounts,
 } from "@/components/research/model-status-data";
 import type { PredictionEvidence } from "@/lib/research/metrics";
 
@@ -233,5 +234,103 @@ describe("Frontend paper status evidence", () => {
         (r) => r.prediction.id,
       ),
     ).toEqual(["prev-frozen-miss"]);
+  });
+
+  it("produces identical counters and accuracy between paperStatusData and filterPredictionHistory under identical filters", () => {
+    const dataset: PredictionEvidence[] = [
+      {
+        ...row(2210, true, false),
+        id: "prev-hit",
+        period_number: "20261126100052210",
+        issued_at_utc: "2026-11-26T18:24:31.000Z",
+        data_through_period: "20261126100052209",
+        resolved_at_utc: "2026-11-26T18:25:31.000Z",
+      },
+      {
+        ...row(2215, true, false),
+        id: "fresh-hit",
+        period_number: "20261126100052215",
+        issued_at_utc: "2026-11-26T18:27:01.000Z",
+        data_through_period: "20261126100052214",
+        resolved_at_utc: "2026-11-26T18:28:01.000Z",
+      },
+      {
+        ...row(2216, false, false),
+        id: "fresh-miss",
+        period_number: "20261126100052216",
+        issued_at_utc: "2026-11-26T18:27:31.000Z",
+        data_through_period: "20261126100052215",
+        resolved_at_utc: "2026-11-26T18:28:31.000Z",
+      },
+      {
+        ...row(2217, null, true),
+        id: "fresh-obs",
+        period_number: "20261126100052217",
+        issued_at_utc: "2026-11-26T18:28:01.000Z",
+        data_through_period: "20261126100052216",
+        resolved_at_utc: "2026-11-26T18:29:01.000Z",
+      },
+      {
+        ...row(2218, null, true),
+        id: "fresh-abs-open",
+        period_number: "20261126100052218",
+        issued_at_utc: "2026-11-26T18:28:31.000Z",
+        data_through_period: "20261126100052217",
+        actual_number: null,
+        actual_size: null,
+        resolved_at_utc: null,
+      },
+      {
+        ...row(2219, null, false),
+        id: "fresh-pred-open",
+        period_number: "20261126100052219",
+        issued_at_utc: "2026-11-26T18:29:01.000Z",
+        data_through_period: "20261126100052218",
+        actual_number: null,
+        actual_size: null,
+        resolved_at_utc: null,
+      },
+      {
+        ...row(2220, true, false),
+        id: "rolling-fresh-hit",
+        run_mode: "paper_rolling_exp",
+        period_number: "20261126100052220",
+        issued_at_utc: "2026-11-26T18:29:31.000Z",
+        data_through_period: "20261126100052219",
+        resolved_at_utc: "2026-11-26T18:30:31.000Z",
+      },
+      {
+        ...row(2201, false, false),
+        id: "legacy-historical",
+        run_mode: "paper_frozen",
+        period_number: "20261126100052201",
+        issued_at_utc: "2026-11-26T18:20:01.000Z",
+        data_through_period: "20261126100052200",
+        resolved_at_utc: "2026-11-26T18:21:01.000Z",
+      },
+    ];
+
+    for (const runMode of ["paper_auto", "paper_rolling_exp"] as const) {
+      for (const window of ["fresh", "previous", "all"] as const) {
+        const overall = paperStatusData(dataset, undefined, undefined, { runMode, window });
+        const history = filterPredictionHistory(dataset, undefined, {
+          modelId: "all",
+          track: runMode,
+          status: "all",
+          date: "",
+          epoch: window,
+        });
+        const histSummary = summarizeStatusCounts(history.map((r) => r.classified));
+
+        expect(overall.issued).toBe(histSummary.total);
+        expect(overall.hits).toBe(histSummary.HIT);
+        expect(overall.incorrect).toBe(histSummary.MISS);
+        expect(overall.observed).toBe(histSummary.OBSERVED);
+        expect(overall.abstainPending).toBe(histSummary.ABSTAIN);
+        expect(overall.pendingOnly).toBe(histSummary.PENDING);
+        expect(overall.predicted).toBe(histSummary.PREDICTED);
+        expect(overall.accuracy).toBe(histSummary.accuracy);
+      }
+    }
   });
 });

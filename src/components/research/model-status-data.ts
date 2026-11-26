@@ -38,6 +38,38 @@ export type PredictionStatusLabel =
   | "PENDING"
   | "PREDICTED";
 
+export interface StatusCounterSummary {
+  HIT: number;
+  MISS: number;
+  OBSERVED: number;
+  ABSTAIN: number;
+  PENDING: number;
+  PREDICTED: number;
+  total: number;
+  scored: number;
+  accuracy: number | null;
+}
+
+export function summarizeStatusCounts(
+  classified: ReadonlyArray<{ status: PredictionStatusLabel }>,
+): StatusCounterSummary {
+  const counts: StatusCounterSummary = {
+    HIT: 0,
+    MISS: 0,
+    OBSERVED: 0,
+    ABSTAIN: 0,
+    PENDING: 0,
+    PREDICTED: 0,
+    total: classified.length,
+    scored: 0,
+    accuracy: null,
+  };
+  for (const item of classified) counts[item.status]++;
+  counts.scored = counts.HIT + counts.MISS;
+  counts.accuracy = counts.scored > 0 ? counts.HIT / counts.scored : null;
+  return counts;
+}
+
 export const MODEL_SHORT_NAMES: Record<string, string> = {
   wingo_30s_size_v1: "Markov Blend v1",
   wingo_30s_size_v2: "Markov Calibrated v2",
@@ -213,13 +245,14 @@ export function paperStatusData(
     });
   const resolved = prepareEvidence(issued).rows;
   const classifiedIssued = issued.map((p) => classifyPredictionStatus(p, matchedDraws));
+  const statusCounts = summarizeStatusCounts(classifiedIssued);
   const hits = resolved.filter((p) => !p.abstained && p.hit === true).length;
   const misses = resolved.filter((p) => !p.abstained && p.hit === false).length;
   const abstains = resolved.filter((p) => p.abstained).length;
-  const observed = classifiedIssued.filter((c) => c.status === "OBSERVED").length;
-  const abstainPending = classifiedIssued.filter((c) => c.status === "ABSTAIN").length;
-  const predicted = classifiedIssued.filter((c) => c.status === "PREDICTED").length;
-  const pendingOnly = classifiedIssued.filter((c) => c.status === "PENDING").length;
+  const observed = statusCounts.OBSERVED;
+  const abstainPending = statusCounts.ABSTAIN;
+  const predicted = statusCounts.PREDICTED;
+  const pendingOnly = statusCounts.PENDING;
   const pending = issued.filter((p) => !p.resolved_at_utc).length;
   const streakSummary = analyzeStreaks(resolved);
   // Start at the latest issued period; pending/invalid/abstained evidence breaks the streak.
@@ -267,6 +300,7 @@ export function paperStatusData(
     pendingOnly,
     predicted,
     pending,
+    statusCounts,
     issued: issued.length,
     streak: streak ? `${streak} ${latest?.hit ? "HIT" : "MISS"}` : null,
     streakHit: latest?.hit ?? null,
