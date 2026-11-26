@@ -1,7 +1,7 @@
 # Targeted Execution Desk cleanup and publication
 
 - [x] Remove virtual withdrawal interface, demo account display and Basant onboarding guide; preserve existing START/STOP, required execution settings, history and emergency safeguards.
-- [ ] Publish current Execution Desk using existing verification evidence; no repeated tests or backend changes.
+- [x] Request publication of current Execution Desk using existing verification evidence; automatic build passed, no repeated tests or backend changes. Deployment completion is not yet confirmed.
 
 # Execution Desk simplification
 
